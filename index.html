@@ -3,173 +3,128 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rensa — local anime tracker</title>
+<title>Rensa UI mockups</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1117; --panel:#161b26; --line:#253047;
-          --ink:#e8edf7; --dim:#93a2bf; --accent:#7c5cff; --ok:#3ddc97; }
-  * { box-sizing:border-box }
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--ink) }
-  header { padding:20px 24px; border-bottom:1px solid var(--line); display:flex;
-           align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
-  h1 { margin:0; font-size:20px; letter-spacing:.5px }
-  h1 span { color:var(--accent) }
-  .device { color:var(--dim); font-size:13px }
-  main { max-width:900px; margin:0 auto; padding:20px }
-  .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px }
-  button, input, select { font:inherit; color:var(--ink); background:var(--panel);
-    border:1px solid var(--line); border-radius:8px; padding:8px 12px }
-  button { cursor:pointer }
-  button:hover { border-color:var(--accent) }
-  button.primary { background:var(--accent); border-color:var(--accent) }
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px }
-  .tab { padding:7px 12px; border-radius:20px; border:1px solid var(--line);
-         background:transparent; color:var(--dim); cursor:pointer }
-  .tab.active { background:var(--accent); color:#fff; border-color:var(--accent) }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px;
-          padding:14px 16px; margin-bottom:10px; display:flex; gap:12px; align-items:center }
-  .card .grow { flex:1; min-width:0 }
-  .card h3 { margin:0 0 3px; font-size:15px; overflow:hidden; text-overflow:ellipsis }
-  .meta { color:var(--dim); font-size:12px }
-  .pill { font-size:11px; padding:2px 8px; border-radius:10px; background:#223;
-          border:1px solid var(--line); color:var(--dim) }
-  .pill.watching { color:var(--accent) } .pill.completed { color:var(--ok) }
-  .empty { color:var(--dim); padding:28px; text-align:center; border:1px dashed var(--line);
-           border-radius:12px }
-  details { background:var(--panel); border:1px solid var(--line); border-radius:12px;
-            padding:12px 16px; margin-top:18px }
-  summary { cursor:pointer; font-weight:600 }
-  label { display:block; color:var(--dim); font-size:12px; margin:10px 0 4px }
-  input, select { width:100% }
-  .row { display:flex; gap:8px } .row > * { flex:1 }
-  textarea { width:100%; min-height:64px; background:var(--panel); color:var(--ink);
-             border:1px solid var(--line); border-radius:8px; padding:8px; font:12px monospace }
-  #msg { color:var(--ok); font-size:13px; min-height:20px }
-  .danger { color:#ff8a8a }
+  :root{--bg:#0e1117;--panel:#161b26;--line:#253047;--ink:#e8edf7;--dim:#93a2bf;--accent:#7c5cff;--ok:#3ddc97}
+  *{box-sizing:border-box}
+  body{margin:0;background:#080a0f;color:var(--ink);font:14px/1.45 system-ui,sans-serif;padding:24px}
+  h1{font-size:22px;margin:0 0 4px}h1 span{color:var(--accent)}
+  .hint{color:var(--dim);margin-bottom:24px}
+  .gallery{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+  .phone{width:360px;background:var(--bg);border:8px solid #222a38;border-radius:32px;overflow:hidden;
+         box-shadow:0 20px 60px #0009;position:relative}
+  .status{display:flex;justify-content:space-between;padding:10px 18px 4px;color:var(--dim);font-size:11px}
+  .screen{padding:12px 16px 26px;min-height:700px}
+  .cap{text-align:center;color:var(--dim);font-size:12px;margin-top:10px}
+  .brand{font-size:19px;font-weight:700}.brand span{color:var(--accent)}
+  .search{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:9px 14px;color:var(--dim);margin:12px 0}
+  .tabs{display:flex;gap:6px;overflow:hidden;margin-bottom:14px}
+  .tab{font-size:10px;padding:6px 9px;border:1px solid var(--line);border-radius:16px;color:var(--dim);white-space:nowrap}
+  .tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .row{display:flex;gap:10px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
+  .poster{width:56px;height:78px;border-radius:6px;flex:none;display:grid;place-items:center;font-size:22px;color:#fff}
+  .p1{background:linear-gradient(135deg,#ff8a5c,#b3005e)} .p2{background:linear-gradient(135deg,#00c2a8,#004d7a)}
+  .p3{background:linear-gradient(135deg,#845ef7,#3b0764)} .p4{background:linear-gradient(135deg,#ffd43b,#e8590c)}
+  .p5{background:linear-gradient(135deg,#4dabf7,#1e3a8a)} .p6{background:linear-gradient(135deg,#f06595,#862e9c)}
+  .title{font-weight:600;font-size:13px}.meta{color:var(--dim);font-size:11px}
+  .pill{font-size:9px;color:var(--accent);border:1px solid var(--accent);border-radius:10px;padding:1px 7px}
+  .pill.ok{color:var(--ok);border-color:var(--ok)}
+  .actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .act{flex:1;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 4px;font-size:10px;color:var(--dim)}
+  .act.n{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .banner{height:150px;background:linear-gradient(120deg,#4c1d95,#7c5cff,#0ea5e9);position:relative}
+  .badge{position:absolute;right:10px;top:10px;background:#0009;border-radius:12px;padding:3px 8px;font-size:10px}
+  .detailhead{display:flex;gap:12px;padding:12px}.detailhead .poster{width:88px;height:124px}
+  .h2{font-size:15px;font-weight:700;margin:8px 0}.desc{color:var(--dim);font-size:11px}
+  .btnrow{display:flex;gap:6px;margin:14px 0}.btnrow div{flex:1;text-align:center;background:var(--accent);color:#fff;border-radius:6px;padding:7px 2px;font-size:10px}
+  .btnrow div:not(:first-child){background:var(--panel);color:var(--dim);border:1px solid var(--line)}
+  .carousel{display:flex;gap:8px;overflow:hidden;padding-bottom:6px}
+  .card{width:92px;flex:none}.card .poster{width:92px;height:130px}
+  .card .lbl{font-size:10px;color:var(--ink);margin-top:4px;height:26px;overflow:hidden}
+  .sec{font-size:11px;color:var(--dim);margin:12px 0 4px}
 </style>
 </head>
 <body>
-<header>
-  <h1>🎌 <span>Rensa</span> <small style="font-size:12px;color:var(--dim)">local-first anime tracker</small></h1>
-  <div class="device" id="device"></div>
-</header>
-<main>
-  <div class="toolbar">
-    <button class="primary" onclick="syncNow()">⟳ Sync with paired devices</button>
-    <button onclick="location.reload()">Refresh</button>
-    <span id="msg"></span>
+<h1>🎌 <span>Rensa</span> — design mockups</h1>
+<div class="hint">Three proposed screens. Tell me what to change before I finalize the implementation.</div>
+<div class="gallery">
+
+  <!-- 1. Library -->
+  <div>
+    <div class="phone"><div class="status"><span>4:07</span><span>◔ 89%</span></div>
+      <div class="screen">
+        <div class="brand">🎌 <span>Rensa</span></div>
+        <div class="search">🔍 Search anime by title (AniList)</div>
+        <div class="tabs">
+          <div class="tab on">WATCHING</div><div class="tab">LATER</div>
+          <div class="tab">UPCOMING</div><div class="tab">DONE</div><div class="tab">DISCOVER</div>
+        </div>
+        <div class="row"><div class="poster p1">🎬</div><div><div class="title">Attack on Titan</div>
+          <div class="meta">watching · ep 2/25</div></div><div class="pill">ep 2</div></div>
+        <div class="row"><div class="poster p2">🗡️</div><div><div class="title">Frieren: Beyond Journey's End</div>
+          <div class="meta">watching · ep 12/28</div></div><div class="pill">ep 12</div></div>
+        <div class="row"><div class="poster p3">✨</div><div><div class="title">Solo Leveling</div>
+          <div class="meta">watch later · ep 0/12</div></div><div class="pill">later</div></div>
+        <div class="row"><div class="poster p4">🌸</div><div><div class="title">Chainsaw Man</div>
+          <div class="meta">completed · ep 12/12</div></div><div class="pill ok">done</div></div>
+        <div class="actions">
+          <div class="act n">SCAN QR</div><div class="act">MY QR</div><div class="act">SHARE APK</div>
+          <div class="act">WEB CODE</div><div class="act">SYNC</div>
+        </div>
+      </div></div>
+    <div class="cap">1 — Library: tabs + poster thumbnails + link actions</div>
   </div>
 
-  <div class="tabs" id="tabs"></div>
-  <div id="list"></div>
+  <!-- 2. Detail -->
+  <div>
+    <div class="phone"><div class="status"><span>4:07</span><span>◔ 89%</span></div>
+      <div class="screen" style="padding:0">
+        <div class="banner"><div class="badge">★ 8.7</div></div>
+        <div class="detailhead"><div class="poster p3">✨</div><div>
+          <div class="h2">Frieren: Beyond Journey's End</div>
+          <div class="meta">2023 · FINISHED · 28 eps · Studio Madhouse</div>
+          <div class="meta" style="color:var(--accent);margin-top:6px">Adventure, Drama, Fantasy</div>
+        </div></div>
+        <div class="desc" style="padding:0 16px">After the hero party defeats the Demon King, the elf mage Frieren begins a journey to understand the meaning of time and the people she once traveled with…</div>
+        <div class="btnrow"><div>Watching</div><div>Watch Later</div><div>Upcoming</div></div>
+        <div class="sec" style="padding:0 16px">RELATED ANIME</div>
+        <div class="carousel" style="padding:0 16px">
+          <div class="card"><div class="poster p4">🌸</div><div class="lbl">Frieren Season 2</div></div>
+          <div class="card"><div class="poster p5">⚔️</div><div class="lbl">Sousou no Frieren</div></div>
+          <div class="card"><div class="poster p6">🪄</div><div class="lbl">The Beginning</div></div>
+        </div>
+      </div></div>
+    <div class="cap">2 — Detail: banner, cover, score, synopsis, add buttons, related carousel</div>
+  </div>
 
-  <details open>
-    <summary>Add an anime manually (or let the browser extension do it)</summary>
-    <div class="row">
-      <div><label>AniList ID</label><input id="aid" type="number" placeholder="e.g. 163139"></div>
-      <div><label>Title</label><input id="title" placeholder="Frieren"></div>
-    </div>
-    <div class="row">
-      <div><label>Total episodes</label><input id="total" type="number" placeholder="28"></div>
-      <div><label>List</label><select id="status">
-        <option value="watch_later">Watch Later</option>
-        <option value="watching">Watching</option>
-        <option value="upcoming">Upcoming</option>
-        <option value="watched">Watched</option>
-      </select></div>
-    </div>
-    <p><button class="primary" onclick="addEntry()">Add</button></p>
-  </details>
-
-  <details>
-    <summary>Pair another device (no account, QR + PIN)</summary>
-    <p style="color:var(--dim);font-size:13px">
-      On the other device run <code>rensa qr</code> and scan/copy the JSON it prints.
-      Then type the 6-digit PIN shown on that device.
-    </p>
-    <label>Other device QR JSON</label>
-    <textarea id="qr" placeholder='{"v":1,"name":"phone",...}'></textarea>
-    <label>6-digit PIN from that device</label>
-    <input id="pin" maxlength="6" placeholder="123456">
-    <p><button onclick="pair()">Pair device</button></p>
-  </details>
-
-  <p style="color:var(--dim);font-size:12px">
-    Everything is stored encrypted on this device. Sync is device-to-device over your LAN —
-    no signup, no cloud, no video content is stored or proxied.
-  </p>
-</main>
-<script>
-const TABS = [
-  ['watching','Watching'], ['watch_later','Watch Later'],
-  ['upcoming','Upcoming'], ['completed','Completed']
-];
-let active = 'watching';
-let state = { entries:[], events:[], peers:[] };
-
-function msg(text) { document.getElementById('msg').textContent = text; }
-async function api(path, body) {
-  const r = await fetch(path, body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {});
-  if (!r.ok) throw new Error('request failed: ' + r.status);
-  return r.json();
-}
-async function load() {
-  state = await api('/rensa/v1/state');
-  document.getElementById('device').textContent = state.name + ' · ' + state.device_id.slice(0,8) +
-    ' · ' + state.peers.length + ' paired device(s)';
-  render();
-}
-function render() {
-  const tabs = document.getElementById('tabs');
-  tabs.innerHTML = '';
-  for (const [key,label] of TABS) {
-    const b = document.createElement('button');
-    b.className = 'tab' + (key===active?' active':'');
-    b.textContent = label + ' (' + state.entries.filter(e=>e.status===key).length + ')';
-    b.onclick = () => { active=key; render(); };
-    tabs.appendChild(b);
-  }
-  const rows = state.entries.filter(e=>e.status===active);
-  const list = document.getElementById('list');
-  list.innerHTML = '';
-  if (!rows.length) { list.innerHTML = '<div class="empty">Nothing here yet.</div>'; return; }
-  for (const e of rows) {
-    const card = document.createElement('div'); card.className='card';
-    const plus = Math.min(e.progress+1, e.total||99999);
-    card.innerHTML = '<div class="grow"><h3></h3><div class="meta"></div></div>' +
-      '<span class="pill '+e.status+'"></span><button>▶ +1</button>';
-    card.querySelector('h3').textContent = e.title;
-    card.querySelector('.meta').textContent =
-      (e.season ? e.season+' ' : '') + (e.year||'') + ' · ep ' + e.progress + (e.total?'/'+e.total:'') +
-      ' · ' + (e.note||'no note');
-    card.querySelector('.pill').textContent = e.status.replace('_',' ');
-    card.querySelector('button').onclick = async () => {
-      try { await api('/rensa/v1/mark',{anime_id:e.anime_id,episode:plus,title:e.title}); msg('progress saved'); await load(); }
-      catch(err) { msg('error: '+err.message); }
-    };
-    list.appendChild(card);
-  }
-}
-async function addEntry() {
-  const payload = { anime_id:Number(document.getElementById('aid').value),
-    title:document.getElementById('title').value.trim(),
-    total:Number(document.getElementById('total').value)||0,
-    status:document.getElementById('status').value };
-  if (!payload.anime_id || !payload.title) { msg('ID and title required'); return; }
-  try { await api('/rensa/v1/entry',payload); msg('added'); await load(); }
-  catch(err){ msg('error: '+err.message); }
-}
-async function pair() {
-  try {
-    await api('/rensa/v1/pair',{ qr:document.getElementById('qr').value.trim(),
-      pin:document.getElementById('pin').value.trim() });
-    msg('device paired'); await load();
-  } catch(err){ msg('error: '+err.message); }
-}
-async function syncNow() {
-  try { const r = await api('/rensa/v1/sync-now',{}); msg('sync: '+JSON.stringify(r)); await load(); }
-  catch(err){ msg('sync error: '+err.message); }
-}
-load().catch(e=>msg('cannot reach local tracker: '+e.message));
-</script>
+  <!-- 3. Discover -->
+  <div>
+    <div class="phone"><div class="status"><span>4:07</span><span>◔ 89%</span></div>
+      <div class="screen">
+        <div class="brand">🎌 <span>Rensa</span></div>
+        <div class="search">🔍 Search anime by title (AniList)</div>
+        <div class="tabs"><div class="tab">WATCHING</div><div class="tab">LATER</div>
+          <div class="tab">UPCOMING</div><div class="tab">DONE</div><div class="tab on">DISCOVER</div></div>
+        <div class="sec">TRENDING NOW →</div>
+        <div class="carousel">
+          <div class="card"><div class="poster p1">🎬</div><div class="lbl">Attack on Titan</div></div>
+          <div class="card"><div class="poster p2">🗡️</div><div class="lbl">Demon Slayer</div></div>
+          <div class="card"><div class="poster p3">✨</div><div class="lbl">Frieren</div></div>
+          <div class="card"><div class="poster p4">🌸</div><div class="lbl">Jujutsu Kaisen</div></div>
+        </div>
+        <div class="sec">UPCOMING →</div>
+        <div class="carousel">
+          <div class="card"><div class="poster p5">⚔️</div><div class="lbl">One Piece</div></div>
+          <div class="card"><div class="poster p6">🪄</div><div class="lbl">New Season</div></div>
+        </div>
+        <div class="sec">THIS SEASON →</div>
+        <div class="carousel">
+          <div class="card"><div class="poster p4">🌸</div><div class="lbl">Spring 2026</div></div>
+          <div class="card"><div class="poster p2">🗡️</div><div class="lbl">New Pick</div></div>
+        </div>
+      </div></div>
+    <div class="cap">3 — Discover: Netflix-style horizontal carousels with cover art</div>
+  </div>
+</div>
 </body>
 </html>
