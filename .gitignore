@@ -1,0 +1,32 @@
+# ---- Android / Gradle ----
+local.properties
+**/local.properties
+*.keystore
+**/*.keystore
+*.jks
+**/*.jks
+build/
+**/build/
+.gradle/
+**/.gradle/
+.cxx/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.db
+.venv/
+venv/
+*.egg-info/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+*.iml
+.idea/
+.vscode/
+
+# ---- Release / signing artifacts ----
+*.apk
+*.aab
+*.ap_
