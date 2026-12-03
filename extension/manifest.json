@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Rensa Companion",
+  "version": "0.1.0",
+  "description": "Sends Miruro watch progress to your local Rensa tracker. No accounts, no cloud, no video access.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [
+    "*://*.miruro.to/*",
+    "*://*.miruro.tv/*",
+    "*://*.miruro.bz/*",
+    "*://*.miruro.cx/*",
+    "*://*.miruro.pw/*",
+    "*://*.miruro.ws/*",
+    "*://*.miruro.ru/*",
+    "*://*.miruro.com/*",
+    "http://127.0.0.1:47778/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.miruro.to/*", "*://*.miruro.tv/*", "*://*.miruro.bz/*",
+        "*://*.miruro.cx/*", "*://*.miruro.pw/*", "*://*.miruro.ws/*",
+        "*://*.miruro.ru/*", "*://*.miruro.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

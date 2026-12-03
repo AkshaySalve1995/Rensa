@@ -1,0 +1,548 @@
+package com.rensa.tracker
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import androidx.drawerlayout.widget.DrawerLayout
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
+import android.widget.ListView
+import android.widget.Spinner
+import android.widget.TextView
+import com.bumptech.glide.Glide
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import org.json.JSONObject
+import java.io.File
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/** Plain Views (no WebView, no Compose) to keep RAM minimal. */
+class MainActivity : AppCompatActivity() {
+    private lateinit var adapter: EntryAdapter
+    private lateinit var sync: PeerSync
+    private lateinit var discoverScroll: HorizontalScrollView
+    private lateinit var discoverRow: LinearLayout
+    private lateinit var accentButtons: MutableList<Button>
+    private lateinit var listView: ListView
+    private lateinit var drawerLayout: DrawerLayout
+    private var currentAccent = 0xFF7C5CFF.toInt()
+    private var dark = false
+    private var bgColor = 0xFFFFFFFF.toInt()
+    private var fgColor = 0xFF161B26.toInt()
+    private val tabs = listOf("watching", "watch_later", "upcoming", "watched", "completed", "discover")
+    private var currentTab = "watching"
+    private var shown = mutableListOf<Entry>()
+    private lateinit var tabButtons: List<Button>
+    private var backupPass = "rensa-local"
+
+    private val exportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.openOutputStream(uri)?.use { it.write(Backup(this).export(backupPass)) }
+            toast("Backup exported")
+        } catch (e: Exception) { toast("Export failed: ${e.message}") }
+    }
+    private val scanLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK)
+            result.data?.getStringExtra("qr")?.let { handleQr(it) }
+    }
+
+    private val importLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val blob = contentResolver.openInputStream(uri)?.readBytes() ?: return@registerForActivityResult
+            toast("Imported ${Backup(this).import(blob, backupPass)} entries")
+            refresh()
+        } catch (e: Exception) { toast("Import failed: ${e.message}") }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        sync = PeerSync(this, Identity.load(this))
+        Totp.code(this) // initialize the temporary browser-login secret
+        val tp = getSharedPreferences("rensa_theme", MODE_PRIVATE)
+        dark = tp.getBoolean("dark", false)
+        bgColor = if (dark) 0xFF0E1117.toInt() else 0xFFFFFFFF.toInt()
+        fgColor = if (dark) 0xFFE8EDF7.toInt() else 0xFF161B26.toInt()
+        drawerLayout = DrawerLayout(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(20, 20, 20, 20)
+            setBackgroundColor(bgColor)
+        }
+        val sp = LinearLayout.LayoutParams(MATCH(), wrap())
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val hamburger = Button(this).apply { text = "☰"; layoutParams = LinearLayout.LayoutParams(wrap(), wrap()) }
+        val appTitle = TextView(this).apply {
+            text = "🎌 Rensa"; textSize = 20f; setTextColor(currentAccent)
+            setPadding(14, 0, 0, 0)
+        }
+        hamburger.setOnClickListener { drawerLayout.openDrawer(Gravity.START) }
+        topBar.addView(hamburger); topBar.addView(appTitle)
+        root.addView(topBar, sp)
+
+        val search = EditText(this).apply {
+            hint = "Search anime by title (AniList)"; setTextColor(fgColor)
+            setHintTextColor(if (dark) 0xFF93A2BF.toInt() else 0xFF777777.toInt())
+        }
+        val searchBtn = Button(this).apply { text = "Search AniList" }
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabButtons = tabs.map { key ->
+            Button(this).apply {
+                text = key.replace('_', ' ').uppercase()
+                layoutParams = LinearLayout.LayoutParams(0, wrap(), 1f)
+                setOnClickListener { currentTab = key; refresh(); updateTabStyles(tabButtons) }
+            }
+        }
+        tabButtons.forEach { tabRow.addView(it) }
+
+        listView = ListView(this)
+        adapter = EntryAdapter()
+        listView.adapter = adapter
+        listView.onItemClickListener = AdapterView.OnItemClickListener { _, _, pos, _ ->
+            if (pos in shown.indices) {
+                val id = shown[pos].animeId.toIntOrNull()
+                if (id != null) startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
+                else editEntry(shown[pos])
+            }
+        }
+
+        discoverRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8, 8, 8, 8) }
+        discoverScroll = HorizontalScrollView(this).apply { addView(discoverRow); visibility = View.GONE }
+
+        listOf(search, searchBtn, tabRow, listView, discoverScroll).forEach {
+            root.addView(it, if (it === listView || it === discoverScroll)
+                LinearLayout.LayoutParams(MATCH(), 0, 1f) else sp)
+        }
+
+        accentButtons = mutableListOf(searchBtn, hamburger)
+
+        val drawerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgColor)
+            setPadding(24, 60, 24, 24)
+        }
+        drawerPanel.addView(TextView(this).apply {
+            text = "🎌 Rensa"; textSize = 22f; setTextColor(currentAccent)
+            setPadding(8, 8, 8, 24)
+        })
+        val labels = arrayOf(
+            "Sync now", "My QR", "Scan QR", "Invite QR", "Pair device (QR + PIN)",
+            "Manage devices", "Web login code", "Theme", "Notifications",
+            "Backup", "Restore", "Share APK", "Search provider", "Add by URL / ID"
+        )
+        labels.forEachIndexed { index, label ->
+            drawerPanel.addView(TextView(this).apply {
+                text = label; textSize = 17f; setTextColor(fgColor)
+                setPadding(10, 16, 10, 16)
+                setOnClickListener { drawerLayout.closeDrawers(); runAction(index) }
+            })
+        }
+        drawerLayout.addView(root, DrawerLayout.LayoutParams(MATCH(), MATCH()))
+        drawerLayout.addView(drawerPanel, DrawerLayout.LayoutParams(780, MATCH(), Gravity.START))
+        setContentView(drawerLayout)
+
+        searchBtn.setOnClickListener {
+            toast("Searching AniList...")
+            Thread {
+                val provider = getSharedPreferences("rensa_search", MODE_PRIVATE)
+                    .getString("provider", "auto") ?: "auto"
+                val results = AniList.search(search.text.toString(), provider)
+                runOnUiThread {
+                    if (results.isEmpty()) toast("No results / check internet")
+                    else showSearchResults(results)
+                }
+            }.start()
+        }
+
+        intent?.data?.let { uri ->
+            if (uri.scheme == "rensa") handleQr(uri.toString())
+        }
+
+        refresh()
+        updateTabStyles(tabButtons)
+        val accents = intArrayOf(0xFF7C5CFF.toInt(), 0xFFE5484D.toInt(),
+            0xFF0096C7.toInt(), 0xFFF59F00.toInt())
+        applyAccent(accents[getSharedPreferences("rensa_theme", MODE_PRIVATE)
+            .getInt("accent", 0).coerceIn(0, 3)])
+        try { sync.startServer(BuildConfig.SYNC_PORT) } catch (e: Exception) { /* port in use */ }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.data?.scheme == "rensa") handleQr(intent.data.toString())
+    }
+
+    private fun MATCH() = ViewGroup.LayoutParams.MATCH_PARENT
+    private fun wrap() = ViewGroup.LayoutParams.WRAP_CONTENT
+
+    private fun updateTabStyles(buttons: List<Button>) {
+        buttons.forEachIndexed { i, b ->
+            val active = i == tabs.indexOf(currentTab)
+            b.setBackgroundColor(if (active) currentAccent else if (dark) 0xFF253047.toInt() else 0xFFDDDDDD.toInt())
+            b.setTextColor(if (active) 0xFFFFFFFF.toInt() else fgColor)
+        }
+    }
+
+    private fun refresh() {
+        val isDiscover = currentTab == "discover"
+        discoverScroll.visibility = if (isDiscover) View.VISIBLE else View.GONE
+        listView.visibility = if (isDiscover) View.GONE else View.VISIBLE
+        adapter.notifyDataSetChanged()
+        if (isDiscover) loadDiscover() else {
+            shown = LibraryDb(this).use { it.all() }
+                .filter { it.status == currentTab }.toMutableList()
+            adapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun loadDiscover() {
+        discoverRow.removeAllViews()
+        discoverRow.addView(TextView(this).apply { text = "Loading trending…"; setTextColor(0xFF93A2BF.toInt()) })
+        Thread {
+            val items = AniList.discover()
+            runOnUiThread {
+                discoverRow.removeAllViews()
+                if (items.isEmpty()) discoverRow.addView(
+                    TextView(this).apply { text = "No results (check internet)" })
+                for (r in items) {
+                    val card = layoutInflater.inflate(R.layout.item_poster, discoverRow, false)
+                    card.findViewById<TextView>(R.id.label).apply {
+                        text = r.title; setTextColor(fgColor)
+                    }
+                    if (r.cover.isNotBlank()) Glide.with(this).load(r.cover)
+                        .into(card.findViewById<ImageView>(R.id.cover))
+                    card.setOnClickListener {
+                        startActivity(Intent(this, DetailActivity::class.java).putExtra("id", r.id))
+                    }
+                    discoverRow.addView(card)
+                }
+            }
+        }.start()
+    }
+
+    inner class EntryAdapter : ArrayAdapter<String>(this, R.layout.item_entry) {
+        override fun getCount() = shown.size
+        override fun getItem(position: Int) = shown[position].title
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val v = convertView ?: layoutInflater.inflate(R.layout.item_entry, parent, false)
+            val e = shown[position]
+            v.findViewById<TextView>(R.id.label).apply {
+                text = "${e.title} · ${e.status.replace('_', ' ')} · ep ${e.progress}/${e.total}"
+                setTextColor(fgColor)
+            }
+            val img = v.findViewById<ImageView>(R.id.cover)
+            if (e.cover.isNotBlank()) Glide.with(this@MainActivity).load(e.cover).into(img)
+            else img.setImageResource(R.drawable.ic_launcher_foreground)
+            return v
+        }
+    }
+
+    private fun showSearchResults(results: List<AniResult>) {
+        val labels = results.map {
+            "${it.title} (${it.year}) · ${it.episodes} eps · ${it.source}"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Search results")
+            .setItems(labels) { _, which ->
+                val r = results[which]
+                if (r.source == "anilist")
+                    startActivity(Intent(this, DetailActivity::class.java).putExtra("id", r.id))
+                else chooseList(r)
+            }
+            .show()
+    }
+
+    private fun chooseList(r: AniResult) {
+        val options = arrayOf("Watching", "Watch Later", "Upcoming")
+        android.app.AlertDialog.Builder(this).setTitle("Add ${r.title} to")
+            .setItems(options) { _, which ->
+                val status = listOf("watching", "watch_later", "upcoming")[which]
+                val progress = if (status == "upcoming" && r.nextEpisode > 1) r.nextEpisode - 1 else 0
+                val key = if (r.source == "kitsu") "kitsu-${r.id}" else r.id.toString()
+                val entry = Entry(key, r.title, status, progress, r.episodes, r.cover)
+                LibraryDb(this).use { it.put(entry) }
+                currentTab = status
+                refresh()
+                toast("Added ${r.title} to $status")
+            }.show()
+    }
+
+    private fun editEntry(e: Entry) {
+        val ep = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(e.progress.toString()) }
+        val spinner = Spinner(this).apply {
+            val statuses = listOf("watching", "watch_later", "upcoming", "watched", "completed", "paused", "dropped")
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, statuses)
+                .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            setSelection(statuses.indexOf(e.status).coerceAtLeast(0))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply { text = "Episodes watched" })
+            addView(ep); addView(spinner)
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Edit ${e.title}")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                e.progress = ep.text.toString().toIntOrNull()?.coerceIn(0, 100_000) ?: e.progress
+                e.status = spinner.selectedItem.toString()
+                LibraryDb(this).use { it.put(e) }
+                refresh()
+            }
+            .setNeutralButton("Delete") { _, _ ->
+                LibraryDb(this).use { it.delete(e.animeId) }
+                refresh()
+            }
+            .show()
+    }
+
+    private fun qrBitmap(text: String, size: Int): Bitmap {
+        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size,
+            mapOf(EncodeHintType.MARGIN to 1))
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        for (x in 0 until size) for (y in 0 until size)
+            bmp.setPixel(x, y, if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+        return bmp
+    }
+
+    private fun showMyQr() {
+        val wm = getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+        val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
+        val qr = Identity.load(this).qrPayload(ip, BuildConfig.SYNC_PORT)
+        val image = ImageView(this).apply { setImageBitmap(qrBitmap(qr, 520)) }
+        val label = TextView(this).apply { text = "IP: $ip · port ${BuildConfig.SYNC_PORT}" }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(image); addView(label)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Scan with another Rensa device")
+            .setView(box).setPositiveButton("OK", null).show()
+    }
+
+    private fun runAction(i: Int) {
+        when (i) {
+            0 -> { toast("Sync: ${sync.syncAll()}"); refresh() }
+            1 -> showMyQr()
+            2 -> scanLauncher.launch(Intent(this, ScanActivity::class.java))
+            3 -> showInviteQr()
+            4 -> pairDialog()
+            5 -> devicesDialog()
+            6 -> showWebCode()
+            7 -> themeDialog()
+            8 -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            else toast("Requires Android 8+")
+            9 -> exportLauncher.launch("rensa-backup.json")
+            10 -> importLauncher.launch(arrayOf("application/json", "*/*"))
+            11 -> shareApk()
+            12 -> providerDialog()
+            13 -> urlAddDialog()
+        }
+    }
+
+    private fun providerDialog() {
+        val p = getSharedPreferences("rensa_search", MODE_PRIVATE)
+        val labels = arrayOf("Auto (AniList → Kitsu)", "AniList only", "Kitsu only")
+        val values = arrayOf("auto", "anilist", "kitsu")
+        val current = values.indexOf(p.getString("provider", "auto")).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this).setTitle("Search provider")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                p.edit().putString("provider", values[which]).apply()
+                toast("Provider: ${labels[which]}"); dialog.dismiss()
+            }.show()
+    }
+
+    private fun urlAddDialog() {
+        val input = EditText(this).apply { hint = "AniList / Kitsu / Miruro URL or ID" }
+        android.app.AlertDialog.Builder(this).setTitle("Add by URL or ID")
+            .setView(input)
+            .setPositiveButton("Add") { _, _ ->
+                val text = input.text.toString().trim()
+                val anilistId = Regex("anilist\\.co/anime/(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull()
+                    ?: if (text.matches(Regex("\\d+"))) text.toInt() else null
+                when {
+                    anilistId != null -> startActivity(Intent(this, DetailActivity::class.java)
+                        .putExtra("id", anilistId))
+                    text.contains("kitsu.io/anime/") -> {
+                        val id = Regex("kitsu\\.io/anime/(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull()
+                        val found = id?.let { AniList.kitsuById(it) }
+                        if (found != null) {
+                            LibraryDb(this).use { db ->
+                                db.put(Entry("kitsu-${found.id}", found.title, "watch_later", 0,
+                                    found.episodes, found.cover))
+                            }
+                            toast("Added ${found.title}")
+                        } else toast("Could not read Kitsu link")
+                    }
+                    Detector.fromShareUrl(text) != null -> {
+                        val d = Detector.fromShareUrl(text)!!
+                        LibraryDb(this).use { it.recordEpisode(d.identifier, d.title, d.episode, "share") }
+                        toast("Saved ${d.title} ep ${d.episode}")
+                    }
+                    else -> toast("Paste an AniList URL/ID, Kitsu URL, or Miruro episode URL")
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun devicesDialog() {
+        val peers = sync.peers()
+        if (peers.isEmpty()) { toast("No paired devices yet"); return }
+        val labels = peers.map { "${it.id.take(12)} · ${it.addr}:${it.port}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Paired devices")
+            .setItems(labels) { _, i ->
+                val peer = peers[i]
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Forget ${peer.id.take(12)}?")
+                    .setMessage("This device will no longer sync with it.")
+                    .setPositiveButton("Forget") { _, _ ->
+                        sync.removePeer(peer.id); toast("Device forgotten")
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+            .setPositiveButton("Close", null).show()
+    }
+
+    private fun themeDialog() {
+        val p = getSharedPreferences("rensa_theme", MODE_PRIVATE)
+        val options = arrayOf("Purple", "Crimson", "Ocean", "Amber")
+        val colors = intArrayOf(0xFF7C5CFF.toInt(), 0xFFE5484D.toInt(),
+            0xFF0096C7.toInt(), 0xFFF59F00.toInt())
+        android.app.AlertDialog.Builder(this).setTitle("Appearance")
+            .setSingleChoiceItems(options, p.getInt("accent", 0)) { dialog, which ->
+                p.edit().putInt("accent", which).apply()
+                applyAccent(colors[which])
+                dialog.dismiss()
+            }
+            .setPositiveButton(if (dark) "Switch to Light" else "Switch to Dark") { _, _ ->
+                p.edit().putBoolean("dark", !dark).apply()
+                recreate()
+            }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun applyAccent(color: Int) {
+        currentAccent = color
+        accentButtons.forEach { it.setBackgroundColor(color) }
+        if (::tabButtons.isInitialized) updateTabStyles(tabButtons)
+    }
+
+    private fun showWebCode() {
+        val tv = TextView(this).apply { textSize = 22f; setPadding(24, 24, 24, 24) }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Browser login code")
+            .setView(tv).setPositiveButton("OK", null).create()
+        val handler = Handler(mainLooper)
+        val update = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val wm = getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+                val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
+                tv.text = "${Totp.code(this@MainActivity)}\n" +
+                    "\nAuto-refreshes in ${Totp.secondsRemaining()}s\n" +
+                    "\nOpen this exact address on your computer:\n" +
+                    "http://$ip:${BuildConfig.SYNC_PORT}/\n" +
+                    "\nUse the code from THIS app instance (port ${BuildConfig.SYNC_PORT})."
+                handler.postDelayed(this, 1000)
+            }
+        }
+        dialog.setOnDismissListener { handler.removeCallbacks(update) }
+        dialog.show()
+        update.run()
+    }
+
+    /** Accepts a plain QR JSON or a rensa://pair deep link. PIN is derived locally. */
+    private fun handleQr(text: String) {
+        val json = if (text.startsWith("rensa://pair"))
+            URLDecoder.decode(text.substringAfter("qr="), "UTF-8") else text
+        try {
+            val info = JSONObject(json)
+            val pin = Identity.load(this).pinFor(info.getString("x_pub"))
+            sync.pair(json, pin)
+            toast("Paired with ${info.optString("name", "device")} - tap Sync")
+        } catch (e: Exception) {
+            toast("Invalid pairing QR: ${e.message}")
+        }
+    }
+
+    private fun inviteLink(): String {
+        val wm = getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+        val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
+        val qr = Identity.load(this).qrPayload(ip, BuildConfig.SYNC_PORT)
+        return "rensa://pair?qr=" + URLEncoder.encode(qr, "UTF-8")
+    }
+
+    private fun showInviteQr() {
+        val link = inviteLink()
+        val image = ImageView(this).apply { setImageBitmap(qrBitmap(link, 520)) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(image)
+            addView(TextView(context).apply { text = "Scan to pair, or share the link" })
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Invite QR")
+            .setView(box)
+            .setPositiveButton("Share link") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "Pair with my Rensa tracker: $link")
+                }
+                startActivity(Intent.createChooser(send, "Share Rensa invite"))
+            }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun shareApk() {
+        try {
+            val source = File(applicationInfo.sourceDir)
+            val dest = File(cacheDir, "rensa.apk")
+            source.copyTo(dest, overwrite = true)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", dest)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/vnd.android.package-archive"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Share Rensa APK"))
+        } catch (e: Exception) { toast("Could not share APK: ${e.message}") }
+    }
+
+    private fun pairDialog() {
+        val qr = EditText(this).apply { hint = "Other device QR JSON" }
+        val pin = EditText(this).apply { hint = "6-digit PIN" }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(qr); addView(pin) }
+        android.app.AlertDialog.Builder(this).setTitle("Pair device")
+            .setView(box)
+            .setPositiveButton("Pair") { _, _ ->
+                try {
+                    sync.pair(qr.text.toString(), pin.text.toString())
+                    toast("Paired — tap Sync to exchange episodes")
+                } catch (e: Exception) { toast("Pair failed: ${e.message}") }
+            }.show()
+    }
+}

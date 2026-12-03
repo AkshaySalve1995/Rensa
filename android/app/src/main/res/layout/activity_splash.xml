@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:gravity="center"
+    android:background="#7C5CFF">
+    <ImageView android:layout_width="96dp" android:layout_height="96dp"
+        android:src="@drawable/ic_launcher_foreground"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Rensa" android:textColor="#FFFFFF" android:textSize="28sp"
+        android:textStyle="bold" android:layout_marginTop="16dp"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="local-first anime tracker" android:textColor="#E8EDF7"
+        android:textSize="13sp" android:layout_marginTop="4dp"/>
+</LinearLayout>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rensa UI mockups</title>
+<style>
+  :root{--bg:#0e1117;--panel:#161b26;--line:#253047;--ink:#e8edf7;--dim:#93a2bf;--accent:#7c5cff;--ok:#3ddc97}
+  *{box-sizing:border-box}
+  body{margin:0;background:#080a0f;color:var(--ink);font:14px/1.45 system-ui,sans-serif;padding:24px}
+  h1{font-size:22px;margin:0 0 4px}h1 span{color:var(--accent)}
+  .hint{color:var(--dim);margin-bottom:24px}
+  .gallery{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+  .phone{width:360px;background:var(--bg);border:8px solid #222a38;border-radius:32px;overflow:hidden;
+         box-shadow:0 20px 60px #0009;position:relative}
+  .status{display:flex;justify-content:space-between;padding:10px 18px 4px;color:var(--dim);font-size:11px}
+  .screen{padding:12px 16px 26px;min-height:700px}
+  .cap{text-align:center;color:var(--dim);font-size:12px;margin-top:10px}
+  .brand{font-size:19px;font-weight:700}.brand span{color:var(--accent)}
+  .search{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:9px 14px;color:var(--dim);margin:12px 0}
+  .tabs{display:flex;gap:6px;overflow:hidden;margin-bottom:14px}
+  .tab{font-size:10px;padding:6px 9px;border:1px solid var(--line);border-radius:16px;color:var(--dim);white-space:nowrap}
+  .tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .row{display:flex;gap:10px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
+  .poster{width:56px;height:78px;border-radius:6px;flex:none;display:grid;place-items:center;font-size:22px;color:#fff}
+  .p1{background:linear-gradient(135deg,#ff8a5c,#b3005e)} .p2{background:linear-gradient(135deg,#00c2a8,#004d7a)}
+  .p3{background:linear-gradient(135deg,#845ef7,#3b0764)} .p4{background:linear-gradient(135deg,#ffd43b,#e8590c)}
+  .p5{background:linear-gradient(135deg,#4dabf7,#1e3a8a)} .p6{background:linear-gradient(135deg,#f06595,#862e9c)}
+  .title{font-weight:600;font-size:13px}.meta{color:var(--dim);font-size:11px}
+  .pill{font-size:9px;color:var(--accent);border:1px solid var(--accent);border-radius:10px;padding:1px 7px}
+  .pill.ok{color:var(--ok);border-color:var(--ok)}
+  .actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .act{flex:1;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 4px;font-size:10px;color:var(--dim)}
+  .act.n{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .banner{height:150px;background:linear-gradient(120deg,#4c1d95,#7c5cff,#0ea5e9);position:relative}
+  .badge{position:absolute;right:10px;top:10px;background:#0009;border-radius:12px;padding:3px 8px;font-size:10px}
+  .detailhead{display:flex;gap:12px;padding:12px}.detailhead .poster{width:88px;height:124px}
+  .h2{font-size:15px;font-weight:700;margin:8px 0}.desc{color:var(--dim);font-size:11px}
+  .btnrow{display:flex;gap:6px;margin:14px 0}.btnrow div{flex:1;text-align:center;background:var(--accent);color:#fff;border-radius:6px;padding:7px 2px;font-size:10px}
+  .btnrow div:not(:first-child){background:var(--panel);color:var(--dim);border:1px solid var(--line)}
+  .carousel{display:flex;gap:8px;overflow:hidden;padding-bottom:6px}
+  .card{width:92px;flex:none}.card .poster{width:92px;height:130px}
+  .card .lbl{font-size:10px;color:var(--ink);margin-top:4px;height:26px;overflow:hidden}
+  .sec{font-size:11px;color:var(--dim);margin:12px 0 4px}
+</style>
+</head>
+<body>
+<h1>🎌 <span>Rensa</span> — design mockups</h1>
+<div class="hint">Three proposed screens. Tell me what to change before I finalize the implementation.</div>
+<div class="gallery">
+
+  <!-- 1. Library -->
+  <div>
+    <div class="phone"><div class="status"><span>4:07</span><span>◔ 89%</span></div>
+      <div class="screen">
+        <div class="brand">🎌 <span>Rensa</span></div>
+        <div class="search">🔍 Search anime by title (AniList)</div>
+        <div class="tabs">
+          <div class="tab on">WATCHING</div><div class="tab">LATER</div>
+          <div class="tab">UPCOMING</div><div class="tab">DONE</div><div class="tab">DISCOVER</div>
+        </div>
+        <div class="row"><div class="poster p1">🎬</div><div><div class="title">Attack on Titan</div>
+          <div class="meta">watching · ep 2/25</div></div><div class="pill">ep 2</div></div>
+        <div class="row"><div class="poster p2">🗡️</div><div><div class="title">Frieren: Beyond Journey's End</div>
+          <div class="meta">watching · ep 12/28</div></div><div class="pill">ep 12</div></div>
+        <div class="row"><div class="poster p3">✨</div><div><div class="title">Solo Leveling</div>
+          <div class="meta">watch later · ep 0/12</div></div><div class="pill">later</div></div>
+        <div class="row"><div class="poster p4">🌸</div><div><div class="title">Chainsaw Man</div>
+          <div class="meta">completed · ep 12/12</div></div><div class="pill ok">done</div></div>
+        <div class="actions">
+          <div class="act n">SCAN QR</div><div class="act">MY QR</div><div class="act">SHARE APK</div>
+          <div class="act">WEB CODE</div><div class="act">SYNC</div>
+        </div>
+      </div></div>
+    <div class="cap">1 — Library: tabs + poster thumbnails + link actions</div>
+  </div>
+
+  <!-- 2. Detail -->
+  <div>
+    <div class="phone"><div class="status"><span>4:07</span><span>◔ 89%</span></div>
+      <div class="screen" style="padding:0">
+        <div class="banner"><div class="badge">★ 8.7</div></div>
+        <div class="detailhead"><div class="poster p3">✨</div><div>
+          <div class="h2">Frieren: Beyond Journey's End</div>
+          <div class="meta">2023 · FINISHED · 28 eps · Studio Madhouse</div>
+          <div class="meta" style="color:var(--accent);margin-top:6px">Adventure, Drama, Fantasy</div>
+        </div></div>
+        <div class="desc" style="padding:0 16px">After the hero party defeats the Demon King, the elf mage Frieren begins a journey to understand the meaning of time and the people she once traveled with…</div>
+        <div class="btnrow"><div>Watching</div><div>Watch Later</div><div>Upcoming</div></div>
+        <div class="sec" style="padding:0 16px">RELATED ANIME</div>
+        <div class="carousel" style="padding:0 16px">
+          <div class="card"><div class="poster p4">🌸</div><div class="lbl">Frieren Season 2</div></div>
+          <div class="card"><div class="poster p5">⚔️</div><div class="lbl">Sousou no Frieren</div></div>
+          <div class="card"><div class="poster p6">🪄</div><div class="lbl">The Beginning</div></div>
+        </div>
+      </div></div>
+    <div class="cap">2 — Detail: banner, cover, score, synopsis, add buttons, related carousel</div>
+  </div>
+
+  <!-- 3. Discover -->
+  <div>
+    <div class="phone"><div class="status"><span>4:07</span><span>◔ 89%</span></div>
+      <div class="screen">
+        <div class="brand">🎌 <span>Rensa</span></div>
+        <div class="search">🔍 Search anime by title (AniList)</div>
+        <div class="tabs"><div class="tab">WATCHING</div><div class="tab">LATER</div>
+          <div class="tab">UPCOMING</div><div class="tab">DONE</div><div class="tab on">DISCOVER</div></div>
+        <div class="sec">TRENDING NOW →</div>
+        <div class="carousel">
+          <div class="card"><div class="poster p1">🎬</div><div class="lbl">Attack on Titan</div></div>
+          <div class="card"><div class="poster p2">🗡️</div><div class="lbl">Demon Slayer</div></div>
+          <div class="card"><div class="poster p3">✨</div><div class="lbl">Frieren</div></div>
+          <div class="card"><div class="poster p4">🌸</div><div class="lbl">Jujutsu Kaisen</div></div>
+        </div>
+        <div class="sec">UPCOMING →</div>
+        <div class="carousel">
+          <div class="card"><div class="poster p5">⚔️</div><div class="lbl">One Piece</div></div>
+          <div class="card"><div class="poster p6">🪄</div><div class="lbl">New Season</div></div>
+        </div>
+        <div class="sec">THIS SEASON →</div>
+        <div class="carousel">
+          <div class="card"><div class="poster p4">🌸</div><div class="lbl">Spring 2026</div></div>
+          <div class="card"><div class="poster p2">🗡️</div><div class="lbl">New Pick</div></div>
+        </div>
+      </div></div>
+    <div class="cap">3 — Discover: Netflix-style horizontal carousels with cover art</div>
+  </div>
+</div>
+</body>
+</html>

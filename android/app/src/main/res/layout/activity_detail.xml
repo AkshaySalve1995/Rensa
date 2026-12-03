@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#0e1117">
+<LinearLayout android:orientation="vertical" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:paddingBottom="32dp">
+    <ImageView android:id="@+id/banner" android:layout_width="match_parent"
+        android:layout_height="180dp" android:scaleType="centerCrop" android:background="#7c5cff"/>
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="16dp">
+        <ImageView android:id="@+id/cover" android:layout_width="100dp" android:layout_height="140dp"
+            android:scaleType="centerCrop" android:background="#253047"/>
+        <LinearLayout android:orientation="vertical" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="14dp">
+            <TextView android:id="@+id/title" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textColor="#ffffff"
+                android:textSize="20sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/meta" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textColor="#93a2bf"
+                android:textSize="13sp" android:layout_marginTop="6dp"/>
+            <TextView android:id="@+id/genres" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textColor="#7c5cff"
+                android:textSize="12sp" android:layout_marginTop="6dp"/>
+        </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/description" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="16dp"
+        android:textColor="#e8edf7" android:textSize="14sp"/>
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="16dp">
+        <Button android:id="@+id/btnWatching" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Watching"/>
+        <Button android:id="@+id/btnLater" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Watch Later"/>
+        <Button android:id="@+id/btnUpcoming" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Upcoming"/>
+        <Button android:id="@+id/btnWatched" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Watched"/>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="16dp" android:text="Related anime" android:textColor="#ffffff"
+        android:textSize="17sp" android:textStyle="bold"/>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
+        <LinearLayout android:id="@+id/related" android:orientation="horizontal"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:padding="12dp"/>
+    </HorizontalScrollView>
+</LinearLayout>
+</ScrollView>
