@@ -1,7 +1,10 @@
 package com.rensa.tracker
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Base64
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -9,6 +12,7 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.URL
+import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
@@ -21,7 +25,8 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
     private val seen = ConcurrentHashMap<String, Long>()
 
     data class Peer(val id: String, val xPub: String, val edPub: String,
-                    val addr: String, val port: Int, val salt: ByteArray)
+                    val addr: String, val port: Int, val salt: ByteArray,
+                    val relay: String = "")
 
     fun removePeer(deviceId: String) {
         prefs.edit().remove(deviceId).apply()
@@ -31,22 +36,27 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
         try {
             val o = JSONObject(value as String)
             Peer(key, o.getString("x_pub"), o.getString("ed_pub"), o.getString("addr"),
-                o.getInt("port"), Identity.b64d(o.getString("salt")))
+                o.getInt("port"), Identity.b64d(o.getString("salt")),
+                o.optString("relay", ""))
         } catch (e: Exception) { null }
     }
 
     fun pair(qr: String, pin: String): Peer {
         val o = JSONObject(qr)
         require(o.optInt("v") == 1) { "unsupported pairing version" }
-        val expected = identity.pinFor(o.getString("x_pub"))
-        require(pin.trim() == expected) { "PIN mismatch - possible MITM" }
+        // QRs from the app carry their own short PIN (Brave-style capability).
+        // Desktop QRs use the ECDH-derived PIN instead.
+        val embedded = o.optString("pin", "")
+        val expected = if (embedded.isNotBlank()) embedded else identity.pinFor(o.getString("x_pub"))
+        require(pin.trim() == expected) { "PIN mismatch - check the code shown on the other device" }
         val ids = listOf(identity.deviceId, o.getString("device_id")).sorted()
         val salt = Identity.sha256Bytes(ids.joinToString("|").toByteArray()).copyOfRange(0, 16)
         val peer = Peer(o.getString("device_id"), o.getString("x_pub"), o.getString("ed_pub"),
-            o.getString("addr"), o.getInt("port"), salt)
+            o.getString("addr"), o.getInt("port"), salt, o.optString("relay", ""))
         prefs.edit().putString(peer.id, JSONObject().put("x_pub", peer.xPub)
             .put("ed_pub", peer.edPub).put("addr", peer.addr).put("port", peer.port)
-            .put("salt", Identity.b64e(peer.salt)).toString()).apply()
+            .put("salt", Identity.b64e(peer.salt))
+            .put("relay", peer.relay).toString()).apply()
         return peer
     }
 
@@ -55,6 +65,7 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
     fun envelopeFor(peer: Peer): String {
         val key = keyFor(peer)
         val body = JSONObject().put("device_id", identity.deviceId)
+            .put("to", peer.id)
             .put("ts", System.currentTimeMillis() / 1000)
             .put("nonce", java.util.UUID.randomUUID().toString().replace("-", ""))
             .put("payload", LibraryDb(ctx).use { it.snapshot() }).toString().toByteArray()
@@ -65,6 +76,7 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
         val ct = cipher.doFinal(body)
         val iv = cipher.iv
         return JSONObject().put("kid", identity.deviceId)
+            .put("to", peer.id)
             .put("sig", Identity.b64e(identity.sign(body)))
             .put("ed_pub", identity.edPubB64)
             .put("aad", Identity.b64e(aad))
@@ -89,6 +101,8 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
             throw IllegalArgumentException("invalid signature")
         val obj = JSONObject(String(body, Charsets.UTF_8))
         if (obj.getString("device_id") != kid) throw IllegalArgumentException("device mismatch")
+        if (e.optString("to").isNotBlank() && obj.optString("to") != e.optString("to"))
+            throw IllegalArgumentException("recipient mismatch")
         val ts = obj.getLong("ts") * 1000
         if (System.currentTimeMillis() - ts > 300_000 || ts - System.currentTimeMillis() > 300_000)
             throw IllegalArgumentException("stale envelope")
@@ -104,7 +118,15 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
         conn.requestMethod = "POST"; conn.connectTimeout = 10_000; conn.readTimeout = 15_000
         conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
         conn.outputStream.use { it.write(body) }
-        val response = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+        val response = try {
+            conn.inputStream.bufferedReader().use(BufferedReader::readText)
+        } catch (e: Exception) {
+            val code = try { conn.responseCode } catch (_: Exception) { -1 }
+            val detail = try {
+                conn.errorStream?.bufferedReader()?.use { it.readText()?.take(200) } ?: ""
+            } catch (_: Exception) { "" }
+            throw Exception("HTTP $code ${detail.ifBlank { e.message ?: "sync failed" }}")
+        }
         return receive(response)
     }
 
@@ -149,45 +171,202 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
       </form></body></html>
     """.trimIndent()
 
+    private fun animePage(idParam: String, qParam: String): String {
+        val id = idParam.toIntOrNull()
+            ?: (if (qParam.isNotBlank()) AniList.search(qParam, "auto").firstOrNull()?.id else null)
+        val d = id?.let { AniList.detail(it) }
+        if (d == null) return """
+            <html><body style="font-family:system-ui;background:#0e1117;color:#e8edf7;padding:24px">
+            <a href="/">← Back</a><h2>Anime not found</h2></body></html>""".trimIndent()
+        val m = d.media
+        fun list(title: String, items: List<String>) = if (items.isEmpty()) "" else
+            "<h3>$title</h3><p>${esc(items.joinToString(" · "))}</p>"
+        val seasonCards = if (d.seasons.isEmpty()) "" else d.seasons.joinToString("") { s ->
+            "<a style='color:#7c5cff;display:block' href='/anime?id=${s.id}'>${esc(s.title)} (${s.year})</a>"
+        }
+        val relatedCards = d.related.take(8).joinToString("") { r ->
+            "<a style='color:#7c5cff;display:block' href='/anime?id=${r.id}'>${esc(r.title)}</a>"
+        }
+        val episodes = if (d.episodeTitles.isEmpty()) "" else
+            "<h3>Episodes</h3><ol>" + d.episodeTitles.take(30).map { "<li>${esc(it)}</li>" }.joinToString("") + "</ol>"
+        return """
+        <html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(m.title)}</title></head>
+        <body style="font-family:system-ui;background:#0e1117;color:#e8edf7;margin:0">
+        ${if (m.banner.isNotBlank()) "<img src='${esc(m.banner)}' style='width:100%;height:170px;object-fit:cover'>" else ""}
+        <div style="padding:20px">
+        <a href="/">← Back to library</a>
+        <h1 style="color:#7c5cff">${esc(m.title)}</h1>
+        <p>${esc(listOfNotNull(
+            if (m.year > 0) m.year.toString() else null,
+            m.status.ifBlank { null },
+            if (m.episodes > 0) "${m.episodes} episodes" else null,
+            if (d.studio.isNotBlank()) d.studio else null,
+            if (m.score > 0) "★ ${m.score / 10f}" else null
+        ).joinToString(" · "))}</p>
+        ${if (d.releaseDate.isNotBlank()) "<p>Released: ${esc(d.releaseDate)}</p>" else ""}
+        ${if (d.trailerUrl.isNotBlank()) "<p><a style='color:#7c5cff' href='${esc(d.trailerUrl)}'>▶ Watch trailer</a></p>" else ""}
+        <p>${esc(m.description.ifBlank { "No synopsis available." })}</p>
+        <p style="color:#93a2bf">${esc(m.genres)}</p>
+        ${list("Opening", d.openings)}${list("Ending", d.endings)}
+        <h3>Voice actors</h3><p>${esc(d.cast.joinToString(" · ") {
+            if (it.actor.isNotBlank()) "${it.character} — ${it.actor}" else it.character
+        })}</p>
+        ${d.cast.filter { it.bio.isNotBlank() }.take(3).joinToString("") {
+            "<p style='color:#93a2bf'>${esc(it.actor)}: ${esc(it.bio)}</p>"
+        }}
+        $episodes
+        <h3>Seasons</h3>$seasonCards
+        <h3>Related</h3>$relatedCards
+        </div></body></html>
+        """.trimIndent()
+    }
+
     private fun dashboard(): String {
         val entries = LibraryDb(ctx).use { it.all() }
         val rows = if (entries.isEmpty()) "<li>No entries yet</li>" else entries.joinToString("\n") {
-            "<li><b>${esc(it.title)}</b> — ${esc(it.status)} · ep ${it.progress}/${it.total}</li>"
+            "<li style='margin:8px 0'><a style='color:#7c5cff;text-decoration:none' href='/anime?" +
+            (it.animeId.toIntOrNull()?.let { id -> "id=$id" } ?: "q=${URLEncoder.encode(it.title, "UTF-8")}") +
+            "'><b>${esc(it.title)}</b></a> — ${esc(it.status)} · ep ${it.progress}/${it.total} " +
+            "<form method='post' action='/delete' style='display:inline'><input type='hidden' name='id' value='${esc(it.animeId)}'>" +
+            "<button class='danger' style='padding:3px 8px'>Delete</button></form></li>"
         }
         val wm = ctx.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
         val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
-        val qr = identity.qrPayload(ip, BuildConfig.SYNC_PORT)
-        val peers = peers().joinToString(", ") { esc(it.id) }
+        val pin = Identity.pairingPin(ctx)
+        val qr = identity.qrPayload(ip, BuildConfig.SYNC_PORT, pin, Identity.relaySecret(ctx))
+        val provider = ctx.getSharedPreferences("rensa_search", Context.MODE_PRIVATE)
+            .getString("provider", "auto") ?: "auto"
+        val peerList = peers()
+        val peersText = if (peerList.isEmpty()) "none" else peerList.joinToString(", ") { esc(it.id) }
+        val deviceRows = if (peerList.isEmpty()) "<li>No paired devices</li>" else
+            peerList.joinToString("\n") { p ->
+                "<li>${esc(p.id)} · ${esc(p.addr)}:${p.port} " +
+                "<form method='post' action='/forget' style='display:inline'><input type='hidden' name='id' value='${esc(p.id)}'>" +
+                "<button class='danger' style='padding:3px 8px'>Forget</button></form></li>"
+            }
         return """
-        <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Rensa</title></head>
-        <body style="font-family:system-ui;background:#0e1117;color:#e8edf7;margin:0;padding:24px">
-        <h1 style="color:#7c5cff">Rensa · ${esc(identity.name)}</h1>
-        <p>Paired devices: $peers</p>
-        <h2>My QR (copy to a second device)</h2>
-        <textarea readonly rows="3" style="width:100%;background:#161b26;color:#93a2bf;border:1px solid #253047">${esc(qr)}</textarea>
-        <h2>Pair another device</h2>
-        <form method="post" action="/pair">
-          <input name="qr" placeholder="Other device QR JSON" style="width:100%;padding:8px;background:#161b26;color:#fff;border:1px solid #253047">
-          <input name="pin" placeholder="6-digit PIN" maxlength="6" style="padding:8px;background:#161b26;color:#fff;border:1px solid #253047">
-          <button style="padding:8px 16px;background:#7c5cff;color:#fff;border:0">Pair</button>
-        </form>
-        <h2>Add anime</h2>
-        <form method="post" action="/add">
-          <input name="id" placeholder="ID or title" style="padding:8px;background:#161b26;color:#fff;border:1px solid #253047">
-          <input name="title" placeholder="Title" style="padding:8px;background:#161b26;color:#fff;border:1px solid #253047">
-          <select name="status" style="padding:8px;background:#161b26;color:#fff;border:1px solid #253047">
-            <option>watch_later</option><option>watching</option><option>upcoming</option>
-            <option>watched</option><option>completed</option>
-          </select>
-          <button style="padding:8px 16px;background:#7c5cff;color:#fff;border:0">Add</button>
-        </form>
-        <form method="post" action="/sync" style="margin:16px 0">
-          <button style="padding:10px 18px;background:#3ddc97;color:#000;border:0;border-radius:6px">Sync now</button>
-        </form>
-        <h2>Library</h2><ul>$rows</ul>
-        </body></html>
-        """.trimIndent()
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rensa</title>
+<style>
+ body{font-family:system-ui;background:#0e1117;color:#e8edf7;margin:0;padding:20px}
+ h1{color:#7c5cff;font-size:22px;margin:0 0 14px} h2{font-size:16px;margin:18px 0 8px}
+ .tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+ .tabs button{padding:8px 14px;background:#161b26;color:#93a2bf;border:1px solid #253047;border-radius:18px;cursor:pointer}
+ .tabs button.on{background:#7c5cff;color:#fff;border-color:#7c5cff}
+ .pane{display:none} .pane.on{display:block}
+ input,textarea,select{padding:8px;background:#161b26;color:#fff;border:1px solid #253047;border-radius:6px;max-width:100%}
+ textarea{width:100%;min-height:70px}
+ button{padding:8px 14px;background:#7c5cff;color:#fff;border:0;border-radius:6px;cursor:pointer}
+ button.danger{background:#e5484d} button.good{background:#3ddc97;color:#000}
+ #suggest button{display:block;width:100%;text-align:left;background:#161b26;border:1px solid #253047;margin:3px 0}
+ code{color:#93a2bf}
+</style></head><body>
+<h1>🎌 Rensa · ${esc(identity.name)}</h1>
+<div class="tabs">
+ <button class="on" onclick="tab('library',this)">Library</button>
+ <button onclick="tab('add',this)">Add</button>
+ <button onclick="tab('pair',this)">Pair</button>
+ <button onclick="tab('tools',this)">Tools</button>
+</div>
+
+<div id="library" class="pane on">
+ <form method="post" action="/sync"><button class="good">Sync now</button></form>
+ <p>Paired devices: $peersText</p>
+ <h2>Watch list</h2><ul>$rows</ul>
+</div>
+
+<div id="add" class="pane">
+ <h2>Find an anime</h2>
+ <p style="color:#93a2bf">Type a title, pick a result, then choose a list.</p>
+ <input id="aq" placeholder="Search anime (AniList / Kitsu)" oninput="doSearch()" style="width:100%">
+ <div id="suggest"></div>
+ <form method="post" action="/add">
+  <input id="aid" name="id" type="hidden"><input id="atitle" name="title" type="hidden">
+  <input id="acover" name="cover" type="hidden"><input id="atotal" name="total" type="hidden">
+  <div id="chosen" style="color:#93a2bf;margin:8px 0">No title selected yet</div>
+  <select name="status"><option>watch_later</option><option>watching</option><option>upcoming</option><option>watched</option></select>
+  <button>Add</button>
+ </form>
+ <h2>Add by URL / ID</h2>
+ <form method="post" action="/urladd">
+  <input name="url" placeholder="AniList / Kitsu / Miruro URL or ID" style="width:60%"><button>Add</button>
+ </form>
+ <h2>Search provider</h2>
+ <form method="post" action="/provider">
+  <select name="provider">
+   <option value="auto" ${if (provider == "auto") "selected" else ""}>Auto (AniList → Kitsu)</option>
+   <option value="anilist" ${if (provider == "anilist") "selected" else ""}>AniList only</option>
+   <option value="kitsu" ${if (provider == "kitsu") "selected" else ""}>Kitsu only</option>
+  </select><button>Save</button>
+ </form>
+</div>
+
+<div id="pair" class="pane">
+ <h2>My QR</h2>
+ <p>Pairing PIN: <b style="color:#7c5cff;font-size:20px">$pin</b></p>
+ <p>URL: <code>http://$ip:${BuildConfig.SYNC_PORT}/</code></p>
+ <img src="/qr.png" alt="Pairing QR" style="background:#fff;padding:8px;border-radius:8px;max-width:240px">
+ <textarea readonly>${esc(qr)}</textarea>
+ <h2>Pair another device</h2>
+ <form method="post" action="/pair">
+  <input name="qr" placeholder="Other device QR JSON" style="width:100%">
+  <input name="pin" placeholder="6-digit PIN (auto from QR)" maxlength="6">
+  <button>Pair</button>
+ </form>
+ <h2>Manage devices</h2><ul>$deviceRows</ul>
+</div>
+
+<div id="tools" class="pane">
+ <h2>Backup</h2>
+ <form method="post" action="/backup">
+  <input name="pass" value="rensa-local"><button>Download encrypted backup</button>
+ </form>
+ <h2>Restore</h2>
+ <form method="post" action="/restore">
+  <textarea name="data" placeholder="Paste backup JSON"></textarea>
+  <input name="pass" value="rensa-local"><button>Restore</button>
+ </form>
+ <h2>Cross-network sync</h2>
+ <p style="color:#93a2bf">Pairing shares a relay key. Sync now also publishes through an encrypted
+ TLS relay, so devices can sync on different networks. Keep the app open on both devices.</p>
+</div>
+
+<script>
+function tab(name,btn){
+ document.querySelectorAll('.pane').forEach(function(p){p.classList.remove('on')});
+ document.querySelectorAll('.tabs button').forEach(function(b){b.classList.remove('on')});
+ document.getElementById(name).classList.add('on'); btn.classList.add('on');
+}
+var timer=null;
+function q(s){return JSON.stringify(s)}
+function doSearch(){
+ clearTimeout(timer);
+ var text=document.getElementById('aq').value;
+ var box=document.getElementById('suggest');
+ if(text.length<2){box.innerHTML='';return}
+ timer=setTimeout(async function(){
+  try{
+   var r=await fetch('/search?q='+encodeURIComponent(text)); if(!r.ok)return;
+   var items=await r.json(); var html='';
+   for(var i=0;i<items.length;i++){
+    var x=items[i];
+    html+='<button type="button" onclick="pick('+x.id+','+q(x.title)+','+x.total+','+q(x.cover)+','+q(x.source)+')">'+x.title+' ('+x.year+') · '+x.source+'</button>';
+   }
+   box.innerHTML=html;
+  }catch(e){box.innerHTML='Search failed'}
+ },300)
+}
+function pick(id,title,total,cover,source){
+ document.getElementById('aid').value=id;
+ document.getElementById('atitle').value=title;
+ document.getElementById('atotal').value=total;
+ document.getElementById('acover').value=cover;
+ document.getElementById('chosen').textContent='Selected: '+title+' ('+source+')';
+ document.getElementById('suggest').innerHTML='';
+ document.getElementById('aq').value=title;
+}
+</script>
+</body></html>
+""".trimIndent()
     }
 
     /** Tiny HTTP server: encrypted device sync + TOTP-protected browser UI. */
@@ -230,8 +409,50 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
                                 val bytes = payload.toByteArray()
                                 out.write("HTTP/1.1 $code\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\n$extra Connection: close\r\n\r\n".toByteArray() + bytes)
                             }
+                            fun respondJson(code: Int, payload: String) {
+                                val bytes = payload.toByteArray()
+                                out.write("HTTP/1.1 $code\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
+                            }
 
-                            if (method == "GET" && path == "/") {
+                            if (method == "GET" && path.startsWith("/anime?")) {
+                                if (!loggedIn(headers)) { respond(403, "Not logged in"); return@Thread }
+                                val query = path.substringAfter("?")
+                                val id = query.split("&").firstOrNull { it.startsWith("id=") }
+                                    ?.removePrefix("id=") ?: ""
+                                val q = query.split("&").firstOrNull { it.startsWith("q=") }
+                                    ?.removePrefix("q=")?.let {
+                                        java.net.URLDecoder.decode(it, "UTF-8")
+                                    } ?: ""
+                                respond(200, animePage(id, q))
+                            } else if (method == "GET" && path == "/qr.png") {
+                                if (!loggedIn(headers)) { respond(403, "Not logged in"); return@Thread }
+                                val wm = ctx.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                                val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
+                                val payload = identity.qrPayload(ip, BuildConfig.SYNC_PORT,
+                                    Identity.pairingPin(ctx), Identity.relaySecret(ctx))
+                                val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 360, 360)
+                                val bmp = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888)
+                                for (x in 0 until 360) for (y in 0 until 360)
+                                    bmp.setPixel(x, y, if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+                                val png = java.io.ByteArrayOutputStream()
+                                bmp.compress(Bitmap.CompressFormat.PNG, 100, png)
+                                val bytes = png.toByteArray()
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
+                            } else if (method == "GET" && path.startsWith("/search?")) {
+                                if (!loggedIn(headers)) { respondJson(403, "[]"); return@Thread }
+                                val query = try {
+                                    java.net.URLDecoder.decode(path.substringAfter("q="), "UTF-8")
+                                } catch (e: Exception) { "" }
+                                val provider = ctx.getSharedPreferences("rensa_search", Context.MODE_PRIVATE)
+                                    .getString("provider", "auto") ?: "auto"
+                                val results = AniList.search(query, provider).take(8)
+                                val arr = org.json.JSONArray()
+                                for (r in results) arr.put(org.json.JSONObject()
+                                    .put("id", r.id).put("title", r.title).put("year", r.year)
+                                    .put("total", r.episodes).put("cover", r.cover)
+                                    .put("source", r.source))
+                                respondJson(200, arr.toString())
+                            } else if (method == "GET" && path == "/") {
                                 respond(200, if (loggedIn(headers)) dashboard() else loginPage(""))
                             } else if (method == "POST" && path == "/login") {
                                 val f = form(body)
@@ -249,13 +470,86 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
                                             pair(f["qr"] ?: "", f["pin"] ?: "")
                                             "Paired"
                                         }
-                                        "/sync" -> "Sync: ${syncAll()}"
+                                        "/delete" -> {
+                                            val d = form(body)
+                                            LibraryDb(ctx).use { it.delete(d["id"] ?: "") }
+                                            respond(303, "", "Location: /\r\n")
+                                            return@Thread
+                                        }
+                                        "/forget" -> {
+                                            val d = form(body)
+                                            removePeer(d["id"] ?: "")
+                                            respond(303, "", "Location: /\r\n")
+                                            return@Thread
+                                        }
+                                        "/provider" -> {
+                                            val d = form(body)
+                                            ctx.getSharedPreferences("rensa_search", Context.MODE_PRIVATE)
+                                                .edit().putString("provider", d["provider"] ?: "auto").apply()
+                                            respond(303, "", "Location: /\r\n")
+                                            return@Thread
+                                        }
+                                        "/restore" -> {
+                                            val d = form(body)
+                                            val n = Backup(ctx).import(
+                                                (d["data"] ?: "").toByteArray(Charsets.UTF_8),
+                                                d["pass"] ?: "rensa-local")
+                                            respond(303, "", "Location: /\r\n")
+                                            return@Thread
+                                        }
+                                        "/backup" -> {
+                                            val d = form(body)
+                                            val bytes = Backup(ctx).export(d["pass"] ?: "rensa-local")
+                                            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"rensa-backup.json\"\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
+                                            return@Thread
+                                        }
+                                        "/urladd" -> {
+                                            val d = form(body)
+                                            val text = (d["url"] ?: "").trim()
+                                            val anilistId = Regex("anilist\\.co/anime/(\\d+)").find(text)
+                                                ?.groupValues?.get(1)?.toIntOrNull()
+                                                ?: if (text.matches(Regex("\\d+"))) text.toInt() else null
+                                            val added = when {
+                                                anilistId != null -> {
+                                                    val m = AniList.detail(anilistId)?.media
+                                                    if (m != null) {
+                                                        LibraryDb(ctx).use { db ->
+                                                            db.put(Entry(m.id.toString(), m.title, "watch_later", 0, m.episodes, m.cover))
+                                                        }; m.title
+                                                    } else ""
+                                                }
+                                                text.contains("kitsu.io/anime/") -> {
+                                                    val id = Regex("kitsu\\.io/anime/(\\d+)").find(text)
+                                                        ?.groupValues?.get(1)?.toIntOrNull()
+                                                    val m = id?.let { AniList.kitsuById(it) }
+                                                    if (m != null) {
+                                                        LibraryDb(ctx).use { db ->
+                                                            db.put(Entry("kitsu-${m.id}", m.title, "watch_later", 0, m.episodes, m.cover))
+                                                        }; m.title
+                                                    } else ""
+                                                }
+                                                Detector.fromShareUrl(text) != null -> {
+                                                    val det = Detector.fromShareUrl(text)!!
+                                                    LibraryDb(ctx).use { it.recordEpisode(det.identifier, det.title, det.episode, "share") }
+                                                    det.title
+                                                }
+                                                else -> ""
+                                            }
+                                            if (added.isBlank()) "Could not read that URL" else "Added $added"
+                                        }
+                                        "/sync" -> if (peers().isEmpty())
+                                            "No paired devices. Use My QR / Scan QR in the app first."
+                                        else "Sync: ${syncAll()}"
                                         "/add" -> {
                                             val f = form(body)
-                                            val title = f["title"]?.takeIf { it.isNotBlank() } ?: f["id"] ?: ""
+                                            val id = f["id"]?.trim().orEmpty()
+                                            val title = f["title"]?.trim()?.ifBlank { id } ?: id
+                                            if (id.isBlank() || title.isBlank()) throw IllegalArgumentException("Enter an ID or title")
                                             LibraryDb(ctx).use { db ->
-                                                db.put(Entry(f["id"] ?: title, title,
-                                                    f["status"] ?: "watch_later", 0, 0))
+                                                db.put(Entry(id, title,
+                                                    f["status"] ?: "watch_later", 0,
+                                                    f["total"]?.toIntOrNull() ?: 0,
+                                                    f["cover"] ?: ""))
                                             }
                                             "Added"
                                         }
@@ -266,14 +560,21 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
                                     respond(400, "Error: ${esc(e.message ?: "failed")}")
                                 }
                             } else if (path == "/rensa/v1/sync") {
-                                val applied = receive(body)
-                                val kid = JSONObject(body).getString("kid")
-                                val reply = envelopeFor(peers().first { it.id == kid })
-                                val bytes = reply.toByteArray()
-                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray() + bytes)
+                                try {
+                                    receive(body)
+                                    val kid = JSONObject(body).getString("kid")
+                                    val reply = envelopeFor(peers().first { it.id == kid })
+                                    val bytes = reply.toByteArray()
+                                    out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray() + bytes)
+                                } catch (e: Exception) {
+                                    val msg = "Sync rejected: ${e.message ?: "failed"}"
+                                    val b = msg.toByteArray()
+                                    out.write("HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray() + b)
+                                }
                             } else respond(404, "Not found")
                         } catch (e: Exception) {
-                            try { socket.getOutputStream().write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n".toByteArray()) } catch (_: Exception) {}
+                            val msg = ("Request failed: ${e.message ?: "bad request"}").toByteArray()
+                            try { socket.getOutputStream().write("HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n".toByteArray() + msg) } catch (_: Exception) {}
                         } finally { try { socket.close() } catch (_: Exception) {} }
                     }.start()
                 } catch (e: Exception) { break }

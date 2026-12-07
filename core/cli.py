@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
+import secrets
 import socket
 import sys
 import time
@@ -21,9 +23,21 @@ def load_device(root: Path, name: str) -> tuple:
     root.mkdir(parents=True, exist_ok=True)
     ident_path = root / "identity.json"
     if ident_path.exists():
-        identity = DeviceIdentity.from_dict(json.loads(ident_path.read_text()))
+        data = json.loads(ident_path.read_text())
+        changed = False
+        if not data.get("pair_pin"):
+            data["pair_pin"] = f"{secrets.randbelow(1_000_000):06d}"
+            changed = True
+        if not data.get("relay_secret"):
+            data["relay_secret"] = base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("=")
+            changed = True
+        identity = DeviceIdentity.from_dict(data)
+        if changed:
+            ident_path.write_text(json.dumps(identity.to_dict()))
     else:
         identity = DeviceIdentity.generate(name)
+        identity.pair_pin = f"{secrets.randbelow(1_000_000):06d}"
+        identity.relay_secret = base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("=")
         ident_path.write_text(json.dumps(identity.to_dict()))
         os.chmod(ident_path, 0o600)
     store = Store(str(root / "library.db"), identity.local_key(b"rensa-sqlite-at-rest-v1"))
@@ -31,7 +45,29 @@ def load_device(root: Path, name: str) -> tuple:
 
 
 def lan_ip() -> str:
-    """Best-effort local network address for the QR code."""
+    """Prefer a Wi-Fi/LAN address over VPN/USB-tether interfaces."""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "scope", "global"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+        candidates = []
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            iface = parts[1]
+            ip = parts[3].split("/")[0]
+            candidates.append((iface, ip))
+        for iface, ip in candidates:
+            if iface.startswith(("wlan", "wlx", "eth", "enp", "eno")):
+                return ip
+        if candidates:
+            return candidates[0][1]
+    except (OSError, ValueError):
+        pass
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.connect(("8.8.8.8", 80))
@@ -69,7 +105,8 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("show")
-    sub.add_parser("qr")
+    p = sub.add_parser("qr")
+    p.add_argument("--addr", help="IP address to put in the QR (override)")
 
     p = sub.add_parser("watch-later")
     p.add_argument("anilist_id", type=int)
@@ -94,6 +131,9 @@ def main(argv=None) -> int:
     p.add_argument("qr_json", help="QR JSON shown by the other device")
 
     sub.add_parser("sync")
+    p = sub.add_parser("link", help="start the server and print a pairing QR in one command")
+    p.add_argument("--addr", help="LAN IP to put in the QR (auto-detected by default)")
+
     sub.add_parser("serve")
 
     args = parser.parse_args(argv)
@@ -103,8 +143,10 @@ def main(argv=None) -> int:
     if args.cmd == "show":
         show(store)
     elif args.cmd == "qr":
-        print(json.dumps({"qr": identity.pairing_payload(lan_ip(), 47778),
-                          "note": "give this QR to the other device"}))
+        address = args.addr or lan_ip()
+        print(json.dumps({"qr": identity.pairing_payload(
+            address, 47778, identity.pair_pin, identity.relay_secret),
+            "note": "give this QR to the other device"}))
     elif args.cmd == "watch-later":
         from .models import Entry
 
@@ -145,6 +187,33 @@ def main(argv=None) -> int:
                           "addr": peer["addr"], "port": peer["port"]}))
     elif args.cmd == "sync":
         print(json.dumps(Peer(identity, store).sync_all(), indent=2, default=str))
+    elif args.cmd == "link":
+        address = args.addr or lan_ip()
+        print("Rensa desktop link — scan this QR with the Android app:")
+        print(json.dumps({"qr": identity.pairing_payload(
+            address, 47778, identity.pair_pin, identity.relay_secret),
+            "note": "scan with Rensa -> Scan QR"}))
+        print(f"Desktop link ready on http://{address}:47778 (Ctrl+C to stop)")
+        peer = Peer(identity, store)
+        try:
+            from .relay import RelayClient
+
+            relay = RelayClient(peer, identity.relay_secret)
+            if relay.start(identity.pair_pin, address):
+                print("Cross-network relay connected — sync works on any network.")
+            else:
+                print("Relay unavailable (" + relay.error + ") — LAN sync still works.")
+        except ImportError:
+            print("Install paho-mqtt for cross-network sync: pip install paho-mqtt")
+        try:
+            server = peer.make_server()
+        except OSError:
+            print("Port 47778 is already in use — run 'serve' (already running) or stop the other process.")
+            return 0
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.server_close()
     elif args.cmd == "serve":
         server = Peer(identity, store).make_server()
         print(f"serving on {server.server_address}", flush=True)

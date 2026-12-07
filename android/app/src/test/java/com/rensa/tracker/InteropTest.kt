@@ -31,6 +31,12 @@ class InteropTest {
         assertEquals(expected, b.deriveKey(a.xPubB64, salt).joinToString("") { "%02x".format(it) })
     }
 
+    @Test fun qrCarriesPairingPin() {
+        val qr = a.qrPayload("127.0.0.1", 47779, "123456")
+        assertEquals(true, qr.contains("\"pin\":\"123456\""))
+        assertEquals(true, qr.contains("\"name\":\"phone\""))
+    }
+
     @Test fun signatureRoundTrip() {
         val message = "rensa-interop".toByteArray()
         val sig = a.sign(message)

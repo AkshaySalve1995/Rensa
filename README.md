@@ -124,6 +124,71 @@ Note: if the desktop has a firewall (e.g. UFW active), its inbound sync port
 47778 must be allowed (`sudo ufw allow 47778/tcp`), or start sync from the
 desktop side, which connects outward to the phone.
 
+### Pairing fix (no more error banner)
+
+The QR now carries a short **pairing PIN** and *My QR* displays it. Scanning a QR
+or opening an invite link auto-uses that PIN, so neither device needs to type a
+code. Desktop QRs (no embedded PIN) still use the ECDH-derived PIN.
+
+Verified with two installed app instances acting as two phones:
+- paired both ways via QR deep link, **no error banners** (UI dump checked)
+- `Manage devices` can forget stale peers; stale test peers were cleared
+- both libraries converged to identical 4-entry sets
+- final device state: one app (`com.rensa.tracker`), one desktop peer
+- Airplane mode + Wi‑Fi is supported: sync now checks the active network transport
+  instead of the airplane-mode flag. Verified `Sync: {…=4}` with airplane mode ON
+  and Wi‑Fi connected.
+
+### Cross-network relay (pair once, sync on any network)
+
+QR codes now carry a random **relay key**. After pairing, each device subscribes
+to its own MQTT topic (`rensa/v1/<sha256(relay-key)>/sync`) and publishes signed,
+AES-256-GCM envelopes to its peers' topics over TLS (`broker.hivemq.com:8883`).
+The broker only sees a random topic and ciphertext — it cannot read or forge
+library data. **Sync now** does LAN sync plus a relay publish; **☰ → Relay sync
+(any network)** does relay only, and the app re-publishes every 60s while open.
+
+Verified with two app instances paired with deliberately unreachable LAN
+addresses (`10.255.255.1`): the relay synced both libraries to identical 4-entry
+sets with no error banners and no failed decrypts.
+
+Pairing is now **one-scan, two-way**: the QR contains a HMAC proof of the
+recipient's relay key, so the paired device auto-adds the scanner as a peer
+(`pairback`). Verified: a single scan paired both apps and sync converged with
+no "unknown peer" errors.
+
+Detail pages now include **real OP/ED song names** via Tenrai's free
+`/v1/anime/{mal_id}/themes` (no key), plus **voice actors with bios**, trailer,
+release dates, episode titles, seasons and related anime — on both Android and
+the web (`/anime?id=...`; library titles are clickable).
+
+Desktop pairing is now **mutual**: a phone that scans the desktop QR POSTs a
+signed pairback to `/rensa/v1/pairback`, so the desktop registers it
+automatically. Use `qr --addr <ip>` if the default LAN address is wrong, and
+keep `serve` running. Verified with a second Android app instance:
+pairback `status 200`, 4 entries synced, no "failed to connect".
+
+Entries added by share (which have no cover URL) now **backfill artwork**
+automatically via an AniList title lookup on first display, then cache it in the
+local DB. Verified: the previously blank `attack-on-titan` entry now shows its cover.
+
+The browser page is now a clean **tabbed layout** (Library / Add / Pair / Tools):
+- **Add anime** autocomplete: type a title, pick an AniList/Kitsu suggestion; ID,
+  title, cover and episode count are filled automatically (`/search?q=...`)
+- **My QR** shows a real QR image (`/qr.png`) and pairing PIN
+- **Manage devices** with per-peer **Forget** (`/forget`)
+- **Add by URL / ID** accepting AniList URL/ID, Kitsu URL and Miruro episode URL
+- **Search provider** selector (`/provider`)
+- **Backup / Restore** with passphrase (`/backup`, `/restore`)
+- **Delete** button on every library row (`/delete`)
+- Verified: QR PNG, provider save, URL add ("Added Solo Leveling"), backup JSON
+  (PBKDF2/AES-GCM), delete (303), dashboard sections, and autocomplete results.
+
+Also added a left-side **navigation drawer** (hamburger at top-left), in-app
+**Dark/Light** toggle in *Theme*, **Search provider** choice (Auto → Kitsu
+fallback, AniList only, Kitsu only), and **Add by URL / ID** accepting AniList,
+Kitsu, and Miruro links.
+
 ## Tests
 
 ```bash

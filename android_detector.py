@@ -16,6 +16,10 @@ from urllib.parse import parse_qs, urlparse
 MIRURO_DOMAINS = {
     "miruro.to", "miruro.tv", "miruro.bz", "miruro.cx", "miruro.pw",
     "miruro.ws", "miruro.ru", "miruro.com", "miruro.moe",
+    "hianime.to", "hianime.tv", "hianimez.to", "hanime.tv", "hanime.me",
+    "hanime.com", "hanime.app", "hanime.io", "9anime.to", "9anime.id",
+    "gogoanime.gg", "gogoanime.ai", "animepahe.ru", "animepahe.com",
+    "zoro.to", "aniwatch.to", "kickassanime.ro", "animetime.gg",
 }
 BROWSER_PACKAGES = {
     "com.android.chrome", "com.brave.browser", "org.mozilla.firefox",
@@ -52,14 +56,31 @@ def parse_share_url(url: str) -> Optional[Dict[str, Any]]:
     if host not in MIRURO_DOMAINS:
         return None
     parts = [p for p in parsed.path.split("/") if p]
-    if len(parts) < 3 or parts[0] != "watch" or not _ID_RE.fullmatch(parts[1]):
+    if not parts or "info" in parts:
         return None
-    raw = parse_qs(parsed.query).get("ep", [None])[0]
-    if raw is None or not str(raw).isdigit() or not 1 <= int(raw) <= 100_000:
+    query = parse_qs(parsed.query)
+    raw = (query.get("ep") or query.get("episode") or [None])[0]
+    if raw is None or not str(raw).isdigit():
+        for part in parts:
+            match = re.match(r"(?i)^(?:episode|ep)[-_/]?(\d+)", part)
+            if match:
+                raw = match.group(1)
+                break
+    if raw is None:
+        # Some sites (e.g. Hanime) don't put an episode number in the URL.
+        # Add the title to Watching at episode 1; the user can correct it with +1.
+        if host.startswith("miruro."):
+            return None
+        raw = 1
+    if not 1 <= int(raw) <= 100_000:
         return None
+    slug = next((p for p in reversed(parts)
+                 if not re.fullmatch(r"(?i)ep(?:isode)?[-_]?\d+", p) and not _ID_RE.fullmatch(p)),
+                parts[-1])
+    identifier = next((p for p in parts if _ID_RE.fullmatch(p)), f"{host}-{slug}")
     return {
-        "identifier": parts[1],
-        "slug": parts[2][:200],
+        "identifier": identifier[:128],
+        "slug": slug[:200],
         "episode": int(raw),
         "domain": host,
         "method": "share",

@@ -37,6 +37,42 @@
         <Button android:id="@+id/btnWatched" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Watched"/>
     </LinearLayout>
+    <TextView android:id="@+id/releaseDate" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:paddingLeft="16dp" android:paddingRight="16dp"
+        android:textColor="#93a2bf" android:textSize="13sp"/>
+    <Button android:id="@+id/btnTrailer" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:layout_margin="16dp"
+        android:text="▶ Watch trailer"/>
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingLeft="16dp" android:paddingRight="16dp" android:text="Episodes" android:textColor="#ffffff"
+        android:textSize="17sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/episodeList" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingTop="8dp"
+        android:textColor="#e8edf7" android:textSize="13sp"/>
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingTop="8dp" android:text="Opening / Ending songs"
+        android:textColor="#ffffff" android:textSize="17sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/songs" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:paddingLeft="16dp" android:paddingRight="16dp"
+        android:textColor="#93a2bf" android:textSize="13sp"/>
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingLeft="16dp" android:paddingRight="16dp" android:text="Voice actors"
+        android:textColor="#ffffff" android:textSize="17sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/cast" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:paddingLeft="16dp" android:paddingRight="16dp"
+        android:textColor="#e8edf7" android:textSize="13sp"/>
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="16dp" android:text="Seasons" android:textColor="#ffffff"
+        android:textSize="17sp" android:textStyle="bold"/>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
+        <LinearLayout android:id="@+id/seasons" android:orientation="horizontal"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:padding="12dp"/>
+    </HorizontalScrollView>
+
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:padding="16dp" android:text="Related anime" android:textColor="#ffffff"
         android:textSize="17sp" android:textStyle="bold"/>

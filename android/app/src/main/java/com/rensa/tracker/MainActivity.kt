@@ -2,6 +2,8 @@ package com.rensa.tracker
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -37,6 +39,7 @@ import java.net.URLEncoder
 class MainActivity : AppCompatActivity() {
     private lateinit var adapter: EntryAdapter
     private lateinit var sync: PeerSync
+    private lateinit var relay: RelaySync
     private lateinit var discoverScroll: HorizontalScrollView
     private lateinit var discoverRow: LinearLayout
     private lateinit var accentButtons: MutableList<Button>
@@ -46,7 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var dark = false
     private var bgColor = 0xFFFFFFFF.toInt()
     private var fgColor = 0xFF161B26.toInt()
-    private val tabs = listOf("watching", "watch_later", "upcoming", "watched", "completed", "discover")
+    private val tabs = listOf("watching", "watch_later", "upcoming", "watched", "discover")
     private var currentTab = "watching"
     private var shown = mutableListOf<Entry>()
     private lateinit var tabButtons: List<Button>
@@ -80,8 +83,22 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        sync = PeerSync(this, Identity.load(this))
+        val identity = Identity.load(this)
+        sync = PeerSync(this, identity)
+        relay = RelaySync(this, identity, sync)
+        relay.start()
         Totp.code(this) // initialize the temporary browser-login secret
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
+        EpisodeNotifier.schedule(this)
+        Thread { EpisodeNotifier.checkNow(this) }.start()
+        // Remove any blank entries created by older builds.
+        LibraryDb(this).use { db ->
+            db.all().filter { it.title.isBlank() || it.animeId.isBlank() }
+                .forEach { db.delete(it.animeId) }
+        }
         val tp = getSharedPreferences("rensa_theme", MODE_PRIVATE)
         dark = tp.getBoolean("dark", false)
         bgColor = if (dark) 0xFF0E1117.toInt() else 0xFFFFFFFF.toInt()
@@ -125,11 +142,7 @@ class MainActivity : AppCompatActivity() {
         adapter = EntryAdapter()
         listView.adapter = adapter
         listView.onItemClickListener = AdapterView.OnItemClickListener { _, _, pos, _ ->
-            if (pos in shown.indices) {
-                val id = shown[pos].animeId.toIntOrNull()
-                if (id != null) startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
-                else editEntry(shown[pos])
-            }
+            if (pos in shown.indices) showEntryMenu(shown[pos])
         }
 
         discoverRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8, 8, 8, 8) }
@@ -154,7 +167,8 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf(
             "Sync now", "My QR", "Scan QR", "Invite QR", "Pair device (QR + PIN)",
             "Manage devices", "Web login code", "Theme", "Notifications",
-            "Backup", "Restore", "Share APK", "Search provider", "Add by URL / ID"
+            "Backup", "Restore", "Share APK", "Search provider", "Add by URL / ID",
+            "Relay sync (any network)", "Check upcoming now"
         )
         labels.forEachIndexed { index, label ->
             drawerPanel.addView(TextView(this).apply {
@@ -181,7 +195,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         intent?.data?.let { uri ->
-            if (uri.scheme == "rensa") handleQr(uri.toString())
+            if (uri.scheme == "rensa") {
+                if (uri.host == "relay") triggerRelay()
+                else if (uri.host == "testupcoming") testUpcoming()
+                else handleQr(uri.toString())
+            }
         }
 
         refresh()
@@ -195,7 +213,56 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.data?.scheme == "rensa") handleQr(intent.data.toString())
+        if (intent.data?.scheme == "rensa") {
+            if (intent.data?.host == "relay") triggerRelay()
+            else if (intent.data?.host == "testupcoming") testUpcoming()
+            else handleQr(intent.data.toString())
+        }
+    }
+
+    /** Tell a desktop peer (no relay key) to register us back after a QR scan. */
+    private fun pairBackDesktop(info: JSONObject) {
+        if (info.optString("relay", "").isNotBlank()) return
+        val addr = info.optString("addr", "")
+        val port = info.optInt("port", 0)
+        if (addr.isBlank() || port <= 0) return
+        Thread {
+            try {
+                val wm = getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+                val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
+                val mine = Identity.load(this@MainActivity).qrPayload(
+                    ip, BuildConfig.SYNC_PORT, Identity.pairingPin(this@MainActivity),
+                    Identity.relaySecret(this@MainActivity))
+                val body = JSONObject().put("qr", mine)
+                    .put("pin", Identity.pairingPin(this@MainActivity)).toString()
+                val conn = java.net.URL("http://$addr:$port/rensa/v1/pairback").openConnection()
+                    as java.net.HttpURLConnection
+                conn.requestMethod = "POST"; conn.doOutput = true
+                conn.connectTimeout = 5_000; conn.readTimeout = 5_000
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                android.util.Log.i("RensaPair", "pairback -> $addr:$port status ${conn.responseCode}")
+            } catch (e: Exception) {
+                android.util.Log.w("RensaPair", "pairback failed: ${e.message}")
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Demo hook: adds an Upcoming entry whose episode aired 1 minute ago. */
+    private fun testUpcoming() {
+        LibraryDb(this).use { db ->
+            db.put(Entry("test-upcoming", "Test Upcoming Show", "upcoming", 4, 12,
+                "", System.currentTimeMillis() / 1000 - 60, 5))
+        }
+        toast("Added test Upcoming entry - checking now")
+        Thread { EpisodeNotifier.checkNow(this) }.start()
+    }
+
+    private fun triggerRelay() {
+        Thread {
+            val replies = relay.syncNow()
+            runOnUiThread { toast("Relay replies: $replies"); refresh() }
+        }.start()
     }
 
     private fun MATCH() = ViewGroup.LayoutParams.MATCH_PARENT
@@ -216,7 +283,10 @@ class MainActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         if (isDiscover) loadDiscover() else {
             shown = LibraryDb(this).use { it.all() }
-                .filter { it.status == currentTab }.toMutableList()
+                .filter {
+                if (currentTab == "watched") it.status in setOf("watched", "completed")
+                else it.status == currentTab
+            }.toMutableList()
             adapter.notifyDataSetChanged()
         }
     }
@@ -247,18 +317,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class EntryAdapter : ArrayAdapter<String>(this, R.layout.item_entry) {
+        private val coverCache = mutableMapOf<String, String>()
         override fun getCount() = shown.size
         override fun getItem(position: Int) = shown[position].title
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val v = convertView ?: layoutInflater.inflate(R.layout.item_entry, parent, false)
             val e = shown[position]
             v.findViewById<TextView>(R.id.label).apply {
-                text = "${e.title} · ${e.status.replace('_', ' ')} · ep ${e.progress}/${e.total}"
+                val now = if (e.status == "watching" && e.progress > 0) "● NOW WATCHING · " else ""
+                text = now + "${e.title} · ${e.status.replace('_', ' ')} · ep ${e.progress}/${e.total}"
                 setTextColor(fgColor)
             }
             val img = v.findViewById<ImageView>(R.id.cover)
-            if (e.cover.isNotBlank()) Glide.with(this@MainActivity).load(e.cover).into(img)
-            else img.setImageResource(R.drawable.ic_launcher_foreground)
+            val cached = if (e.cover.isNotBlank()) e.cover else coverCache[e.animeId] ?: ""
+            if (cached.isNotBlank()) {
+                Glide.with(this@MainActivity).load(cached).into(img)
+            } else {
+                img.setImageResource(R.drawable.ic_launcher_foreground)
+                if (!coverCache.containsKey(e.animeId)) {
+                    coverCache[e.animeId] = "" // mark as loading / not found
+                    Thread {
+                        val url = AniList.search(e.title, "auto").firstOrNull()?.cover ?: ""
+                        coverCache[e.animeId] = url
+                        if (url.isNotBlank()) {
+                            LibraryDb(this@MainActivity).use { db ->
+                                db.all().firstOrNull { it.animeId == e.animeId }?.let { found ->
+                                    found.cover = url
+                                    db.put(found)
+                                }
+                            }
+                        }
+                        runOnUiThread { notifyDataSetChanged() }
+                    }.start()
+                }
+            }
+            v.findViewById<Button>(R.id.plus).setOnClickListener {
+                val next = e.progress + 1
+                if (next <= (if (e.total > 0) e.total else 100000)) {
+                    LibraryDb(this@MainActivity).use { db ->
+                        db.recordEpisode(e.animeId, e.title, next, "manual")
+                    }
+                    refresh()
+                }
+            }
             return v
         }
     }
@@ -285,11 +386,39 @@ class MainActivity : AppCompatActivity() {
                 val status = listOf("watching", "watch_later", "upcoming")[which]
                 val progress = if (status == "upcoming" && r.nextEpisode > 1) r.nextEpisode - 1 else 0
                 val key = if (r.source == "kitsu") "kitsu-${r.id}" else r.id.toString()
-                val entry = Entry(key, r.title, status, progress, r.episodes, r.cover)
+                val entry = Entry(key, r.title, status, progress, r.episodes, r.cover,
+                    if (status == "upcoming") r.airingAt else 0,
+                    if (status == "upcoming") r.nextEpisode else 0)
                 LibraryDb(this).use { it.put(entry) }
                 currentTab = status
                 refresh()
                 toast("Added ${r.title} to $status")
+            }.show()
+    }
+
+    private fun showEntryMenu(e: Entry) {
+        val id = e.animeId.toIntOrNull()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(e.title.ifBlank { "(untitled)" })
+            .setMessage("${e.status.replace('_', ' ')} · episode ${e.progress}/${e.total}\n\nOpen details for synopsis, songs, cast and seasons.")
+            .setPositiveButton("Details") { _, _ ->
+                if (id != null) startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
+                else {
+                    toast("Looking up ${e.title}...")
+                    Thread {
+                        val found = AniList.search(e.title.replace('-', ' '), "auto").firstOrNull()
+                        runOnUiThread {
+                            if (found != null) startActivity(Intent(this, DetailActivity::class.java)
+                                .putExtra("id", found.id))
+                            else toast("No AniList match for ${e.title}")
+                        }
+                    }.start()
+                }
+            }
+            .setNeutralButton("Edit progress") { _, _ -> editEntry(e) }
+            .setNegativeButton("Delete") { _, _ ->
+                LibraryDb(this).use { it.delete(e.animeId) }
+                refresh()
             }.show()
     }
 
@@ -333,9 +462,13 @@ class MainActivity : AppCompatActivity() {
     private fun showMyQr() {
         val wm = getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
         val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
-        val qr = Identity.load(this).qrPayload(ip, BuildConfig.SYNC_PORT)
+        val qr = Identity.load(this).qrPayload(ip, BuildConfig.SYNC_PORT, Identity.pairingPin(this), Identity.relaySecret(this))
         val image = ImageView(this).apply { setImageBitmap(qrBitmap(qr, 520)) }
-        val label = TextView(this).apply { text = "IP: $ip · port ${BuildConfig.SYNC_PORT}" }
+        val label = TextView(this).apply {
+            text = "Pairing PIN: ${Identity.pairingPin(this@MainActivity)}\n" +
+                "IP: $ip · port ${BuildConfig.SYNC_PORT}"
+            textSize = 17f; setTextColor(fgColor); setPadding(0, 12, 0, 0)
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(image); addView(label)
@@ -347,7 +480,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun runAction(i: Int) {
         when (i) {
-            0 -> { toast("Sync: ${sync.syncAll()}"); refresh() }
+            0 -> {
+                if (sync.peers().isEmpty()) toast("No paired devices - use My QR / Scan QR first")
+                else {
+                    Thread {
+                        val lan = try { sync.syncAll().toString() } catch (e: Exception) { e.message ?: "failed" }
+                        val replies = relay.syncNow()
+                        runOnUiThread {
+                            toast("LAN: $lan · Relay replies: $replies")
+                            refresh()
+                        }
+                    }.start()
+                }
+            }
             1 -> showMyQr()
             2 -> scanLauncher.launch(Intent(this, ScanActivity::class.java))
             3 -> showInviteQr()
@@ -363,6 +508,8 @@ class MainActivity : AppCompatActivity() {
             11 -> shareApk()
             12 -> providerDialog()
             13 -> urlAddDialog()
+            14 -> triggerRelay()
+            15 -> Thread { EpisodeNotifier.checkNow(this) }.start()
         }
     }
 
@@ -482,8 +629,12 @@ class MainActivity : AppCompatActivity() {
             URLDecoder.decode(text.substringAfter("qr="), "UTF-8") else text
         try {
             val info = JSONObject(json)
-            val pin = Identity.load(this).pinFor(info.getString("x_pub"))
-            sync.pair(json, pin)
+            val pin = info.optString("pin", "").ifBlank {
+                Identity.load(this).pinFor(info.getString("x_pub"))
+            }
+            val peer = sync.pair(json, pin)
+            relay.pairBack(peer)
+            pairBackDesktop(info)
             toast("Paired with ${info.optString("name", "device")} - tap Sync")
         } catch (e: Exception) {
             toast("Invalid pairing QR: ${e.message}")
@@ -493,7 +644,7 @@ class MainActivity : AppCompatActivity() {
     private fun inviteLink(): String {
         val wm = getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
         val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
-        val qr = Identity.load(this).qrPayload(ip, BuildConfig.SYNC_PORT)
+        val qr = Identity.load(this).qrPayload(ip, BuildConfig.SYNC_PORT, Identity.pairingPin(this), Identity.relaySecret(this))
         return "rensa://pair?qr=" + URLEncoder.encode(qr, "UTF-8")
     }
 
@@ -540,7 +691,11 @@ class MainActivity : AppCompatActivity() {
             .setView(box)
             .setPositiveButton("Pair") { _, _ ->
                 try {
-                    sync.pair(qr.text.toString(), pin.text.toString())
+                    val info = JSONObject(qr.text.toString())
+                    val code = info.optString("pin", "").ifBlank { pin.text.toString() }
+                    val peer = sync.pair(qr.text.toString(), code)
+                    relay.pairBack(peer)
+                    pairBackDesktop(info)
                     toast("Paired — tap Sync to exchange episodes")
                 } catch (e: Exception) { toast("Pair failed: ${e.message}") }
             }.show()

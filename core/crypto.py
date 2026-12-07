@@ -63,6 +63,8 @@ class DeviceIdentity:
     name: str
     x_priv: X25519PrivateKey
     ed_priv: Ed25519PrivateKey
+    pair_pin: str = ""
+    relay_secret: str = ""
 
     @classmethod
     def generate(cls, name: str) -> "DeviceIdentity":
@@ -116,6 +118,8 @@ class DeviceIdentity:
                     encryption_algorithm=serialization.NoEncryption(),
                 )
             ),
+            "pair_pin": self.pair_pin,
+            "relay_secret": self.relay_secret,
         }
 
     @classmethod
@@ -125,27 +129,31 @@ class DeviceIdentity:
             name=data["name"],
             x_priv=X25519PrivateKey.from_private_bytes(b64d(data["x_priv"])),
             ed_priv=Ed25519PrivateKey.from_private_bytes(b64d(data["ed_priv"])),
+            pair_pin=data.get("pair_pin", ""),
+            relay_secret=data.get("relay_secret", ""),
         )
 
     # -- pairing ------------------------------------------------------------ #
-    def pairing_payload(self, addr: str, port: int) -> str:
+    def pairing_payload(self, addr: str, port: int, pin: str = "", relay: str = "") -> str:
         """JSON to encode as a QR code on the pairing device."""
         if not re.fullmatch(r"[A-Za-z0-9.:_-]+", addr):
             raise ValueError("invalid address")
         if not 1 <= port <= 65535:
             raise ValueError("invalid port")
-        return json.dumps(
-            {
-                "v": PAYLOAD_VERSION,
-                "name": self.name[:64],
-                "device_id": self.device_id,
-                "x_pub": self.x_pub_b64,
-                "ed_pub": self.ed_pub_b64,
-                "addr": addr,
-                "port": port,
-            },
-            separators=(",", ":"),
-        )
+        payload: Dict[str, Any] = {
+            "v": PAYLOAD_VERSION,
+            "name": self.name[:64],
+            "device_id": self.device_id,
+            "x_pub": self.x_pub_b64,
+            "ed_pub": self.ed_pub_b64,
+            "addr": addr,
+            "port": port,
+        }
+        if pin:
+            payload["pin"] = pin
+        if relay:
+            payload["relay"] = relay
+        return json.dumps(payload, separators=(",", ":"))
 
     def pin_for(self, peer_x_pub_b64: str) -> str:
         """Short code both devices derive independently from the ECDH secret.
@@ -219,10 +227,12 @@ def make_envelope(
     payload: Dict[str, Any],
     *,
     salt: bytes,
+    to: str = "",
 ) -> Dict[str, Any]:
     body = json.dumps(
         {
             "device_id": identity.device_id,
+            "to": to,
             "ts": time.time(),
             "nonce": secrets.token_hex(16),
             "payload": payload,
@@ -233,9 +243,10 @@ def make_envelope(
     signature = identity.sign(body)
     aad = identity.device_id.encode("ascii") + b"|" + salt
     return {
-        # `kid` is a non-secret routing hint. It is cryptographically bound to
-        # the ciphertext through `aad`, so tampering with it fails decryption.
+        # `kid`/`to` are non-secret routing hints. They are cryptographically
+        # bound to the ciphertext through `aad`, so tampering fails decryption.
         "kid": identity.device_id,
+        "to": to,
         "sig": b64e(signature),
         "ed_pub": identity.ed_pub_b64,
         "aad": b64e(aad),
@@ -268,6 +279,8 @@ def open_envelope(
     obj = json.loads(body)
     if obj["device_id"].encode("ascii") != expected_device:
         raise ValueError("device identity mismatch")
+    if envelope.get("to") and obj.get("to") != envelope["to"]:
+        raise ValueError("recipient mismatch")
     age = abs(time.time() - float(obj["ts"]))
     if age > max_age_seconds:
         raise ValueError("stale envelope (possible replay)")

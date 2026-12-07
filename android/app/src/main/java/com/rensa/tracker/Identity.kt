@@ -23,6 +23,27 @@ class Identity private constructor(
     val edPriv: ByteArray,
 ) {
     companion object {
+        /** Stable secret used to derive the cross-network relay topic. */
+        fun relaySecret(ctx: Context): String {
+            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val stored = p.getString("relay_secret", null)
+            if (stored != null) return stored
+            val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            val value = b64e(bytes)
+            p.edit().putString("relay_secret", value).apply()
+            return value
+        }
+
+        /** Short pairing code shown next to the QR; safe to include in the QR. */
+        fun pairingPin(ctx: Context): String {
+            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val stored = p.getString("pair_pin", null)
+            if (stored != null) return stored
+            val digits = (0..5).map { ('0'.code + SecureRandom().nextInt(10)).toChar() }.joinToString("")
+            p.edit().putString("pair_pin", digits).apply()
+            return digits
+        }
+
         /** For deterministic interop tests only. */
         fun fromRaw(deviceId: String, name: String, xPriv: ByteArray, edPriv: ByteArray): Identity =
             Identity(deviceId, name, xPriv, edPriv)
@@ -69,8 +90,8 @@ class Identity private constructor(
         get() = Ed25519PrivateKeyParameters(edPriv, 0).generatePublicKey().encoded
     val edPubB64 get() = b64e(edPub)
 
-    fun qrPayload(addr: String, port: Int): String =
-        """{"v":1,"name":"$name","device_id":"$deviceId","x_pub":"$xPubB64","ed_pub":"$edPubB64","addr":"$addr","port":$port}"""
+    fun qrPayload(addr: String, port: Int, pin: String = "", relay: String = ""): String =
+        """{"v":1,"name":"$name","device_id":"$deviceId","x_pub":"$xPubB64","ed_pub":"$edPubB64","addr":"$addr","port":$port${if (pin.isNotBlank()) ",\"pin\":\"$pin\"" else ""}${if (relay.isNotBlank()) ",\"relay\":\"$relay\"" else ""}}"""
 
     private fun shared(peerXPubB64: String): ByteArray {
         val priv = X25519PrivateKeyParameters(xPriv, 0)

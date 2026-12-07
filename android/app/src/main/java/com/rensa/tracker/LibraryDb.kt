@@ -7,7 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 
 data class Entry(val animeId: String, val title: String, var status: String,
-                 var progress: Int, var total: Int, var cover: String = "")
+                 var progress: Int, var total: Int, var cover: String = "",
+                 var airingAt: Long = 0, var nextEpisode: Int = 0)
 
 /** Minimal SQLite store. Only encrypted blobs are stored. */
 class LibraryDb(context: Context) : SQLiteOpenHelper(context, "rensa.db", null, 1) {
@@ -18,9 +19,11 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "rensa.db", null, 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
 
     fun put(e: Entry) {
+        if (e.title.isBlank()) throw IllegalArgumentException("title required")
         val json = JSONObject().put("animeId", e.animeId).put("title", e.title)
             .put("status", e.status).put("progress", e.progress).put("total", e.total)
-            .put("cover", e.cover).toString()
+            .put("cover", e.cover).put("airingAt", e.airingAt)
+            .put("nextEpisode", e.nextEpisode).toString()
         writableDatabase.insertWithOnConflict("entries", null,
             ContentValues().apply {
                 put("key", e.animeId)
@@ -35,7 +38,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "rensa.db", null, 
                 val o = JSONObject(String(Vault.decrypt(c.getBlob(0)), Charsets.UTF_8))
                 out.add(Entry(o.getString("animeId"), o.getString("title"),
                     o.getString("status"), o.getInt("progress"), o.getInt("total"),
-                    o.optString("cover", "")))
+                    o.optString("cover", ""), o.optLong("airingAt", 0),
+                    o.optInt("nextEpisode", 0)))
             } catch (e: Exception) { /* skip corrupt/hostile records */ }
         }
         out.sortedByDescending { it.progress }
@@ -47,7 +51,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "rensa.db", null, 
         all().forEach { entries.put(JSONObject().put("anime_id", it.animeId)
             .put("title", it.title).put("status", it.status)
             .put("progress", it.progress).put("total", it.total)
-            .put("device_id", "local").put("lamport", 0)) }
+            .put("device_id", "local").put("lamport", 0)
+            .put("airingAt", it.airingAt).put("nextEpisode", it.nextEpisode)) }
         val events = org.json.JSONArray()
         readableDatabase.rawQuery("SELECT blob FROM events", null).use { c ->
             while (c.moveToNext()) {
@@ -68,7 +73,8 @@ class LibraryDb(context: Context) : SQLiteOpenHelper(context, "rensa.db", null, 
                 val id = o.getString("anime_id")
                 if (id.isEmpty() || id.length > 128) continue
                 put(Entry(id, o.getString("title"), o.optString("status", "watch_later"),
-                    o.optInt("progress", 0), o.optInt("total", 0)))
+                    o.optInt("progress", 0), o.optInt("total", 0), o.optString("cover", ""),
+                    o.optLong("airingAt", 0), o.optInt("nextEpisode", 0)))
                 applied++
             } catch (e: Exception) { /* skip hostile record */ }
         }

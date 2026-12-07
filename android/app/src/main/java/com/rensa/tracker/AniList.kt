@@ -10,18 +10,30 @@ data class AniResult(
     val id: Int, val title: String, val episodes: Int, val season: String,
     val year: Int, val status: String, val nextEpisode: Int,
     val cover: String, val banner: String, val description: String,
-    val genres: String, val score: Int, val source: String = "anilist"
+    val genres: String, val score: Int, val source: String = "anilist",
+    val airingAt: Long = 0, val malId: Int = 0
 )
 
+data class VoiceActor(val character: String, val actor: String,
+                      val image: String, val bio: String)
+
 data class AniDetail(val media: AniResult, val related: List<AniResult>,
-                     val studio: String, val format: String)
+                     val studio: String, val format: String,
+                     val trailerUrl: String = "", val releaseDate: String = "",
+                     val endDate: String = "", val episodeTitles: List<String> = emptyList(),
+                     val seasons: List<AniResult> = emptyList(),
+                     val openings: List<String> = emptyList(),
+                     val endings: List<String> = emptyList(),
+                     val cast: List<VoiceActor> = emptyList())
 
 /** Public AniList GraphQL client. No account, no key, no video data. */
 object AniList {
     private val FIELDS = """
-        id title{romaji english native} episodes season seasonYear status
+        id idMal title{romaji english native} episodes season seasonYear status
         coverImage{large} bannerImage description genres averageScore format
-        nextAiringEpisode{episode}
+        nextAiringEpisode{episode airingAt}
+        startDate{year month day} endDate{year month day}
+        trailer{id site} streamingEpisodes{title}
         studios(isMain:true){nodes{name}}
     """
 
@@ -56,7 +68,9 @@ object AniList {
             o.optJSONArray("genres")?.let { arr ->
                 (0 until arr.length()).map { arr.optString(it) }.joinToString(", ")
             } ?: "",
-            o.optInt("averageScore", 0)
+            o.optInt("averageScore", 0), "anilist",
+            o.optJSONObject("nextAiringEpisode")?.optLong("airingAt", 0) ?: 0,
+            o.optInt("idMal", 0)
         )
     }
 
@@ -125,7 +139,7 @@ object AniList {
             val title = clean(a, "canonicalTitle").ifBlank { "Kitsu #$id" }
             val cover = a.optJSONObject("posterImage")?.let { clean(it, "large") } ?: ""
             return AniResult(id, title, a.optInt("episodeCount", 0), "", 0,
-                clean(a, "status"), 0, cover, "", "", "", 0, "kitsu")
+                clean(a, "status"), 0, cover, "", "", "", 0, "kitsu", 0)
         } catch (e: Exception) { return null }
     }
 
@@ -138,20 +152,78 @@ object AniList {
         } catch (e: Exception) { emptyList() }
     }
 
+    /** Tenrai (Jikan-compatible, free) provides real OP/ED song names. */
+    fun themes(malId: Int): Pair<List<String>, List<String>> {
+        if (malId <= 0) return Pair(emptyList(), emptyList())
+        return try {
+            val conn = URL("https://api.tenrai.org/v1/anime/$malId/themes").openConnection() as HttpURLConnection
+            conn.connectTimeout = 8_000; conn.readTimeout = 12_000
+            val raw = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+            conn.disconnect()
+            val d = JSONObject(raw).getJSONObject("data")
+            fun strings(key: String) = d.optJSONArray(key)?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+            } ?: emptyList()
+            Pair(strings("openings"), strings("endings"))
+        } catch (e: Exception) { Pair(emptyList(), emptyList()) }
+    }
+
     fun detail(id: Int): AniDetail? {
-        val root = post("query(${'$'}id:Int){Media(id:${'$'}id,type:ANIME){$FIELDS relations{edges{relationType node{id title{romaji english} coverImage{large} episodes seasonYear status}}}}}",
-            JSONObject().put("id", id)) ?: return null
+        val query = """
+            query(${'$'}id:Int){Media(id:${'$'}id,type:ANIME){$FIELDS
+              relations{edges{relationType node{id title{romaji english} coverImage{large} episodes seasonYear status format}}}
+              characters(perPage:8){edges{role node{name{full} description image{large}} voiceActors(language:JAPANESE){name{full} description image{large}}}}
+            }}
+        """.trimIndent()
+        val root = post(query, JSONObject().put("id", id)) ?: return null
         return try {
             val m = root.getJSONObject("data").getJSONObject("Media")
             val related = mutableListOf<AniResult>()
+            val seasons = mutableListOf<AniResult>()
             val edges = m.optJSONObject("relations")?.optJSONArray("edges")
             if (edges != null) for (i in 0 until edges.length()) {
-                val node = edges.getJSONObject(i).optJSONObject("node") ?: continue
-                related.add(parse(node))
+                val edge = edges.getJSONObject(i)
+                val node = edge.optJSONObject("node") ?: continue
+                val item = parse(node)
+                related.add(item)
+                val relation = edge.optString("relationType", "")
+                if (relation in setOf("PREQUEL", "SEQUEL") ||
+                    clean(node, "format") in setOf("TV", "TV_SHORT")) seasons.add(item)
             }
             val studio = m.optJSONObject("studios")?.optJSONArray("nodes")
                 ?.optJSONObject(0)?.optString("name", "") ?: ""
-            AniDetail(parse(m), related, studio, clean(m, "format"))
+            val trailer = m.optJSONObject("trailer")
+            val trailerUrl = if (trailer != null && clean(trailer, "site") == "youtube")
+                "https://www.youtube.com/watch?v=${clean(trailer, "id")}" else ""
+            fun date(field: String): String {
+                val o = m.optJSONObject(field) ?: return ""
+                val y = o.optInt("year", 0); val mo = o.optInt("month", 0); val d = o.optInt("day", 0)
+                return if (y > 0) "$y" + (if (mo > 0) "-${"%02d".format(mo)}" else "") +
+                    (if (d > 0) "-${"%02d".format(d)}" else "") else ""
+            }
+            val epTitles = mutableListOf<String>()
+            m.optJSONArray("streamingEpisodes")?.let { arr ->
+                for (i in 0 until arr.length())
+                    clean(arr.getJSONObject(i), "title").let { if (it.isNotBlank()) epTitles.add(it) }
+            }
+            val media = parse(m)
+            val songs = themes(media.malId)
+            val cast = mutableListOf<VoiceActor>()
+            m.optJSONObject("characters")?.optJSONArray("edges")?.let { arr ->
+                for (i in 0 until minOf(arr.length(), 8)) {
+                    val edge = arr.getJSONObject(i)
+                    val node = edge.optJSONObject("node") ?: continue
+                    val va = node.optJSONArray("voiceActors")?.optJSONObject(0)
+                    val name = node.optJSONObject("name")?.let { clean(it, "full") } ?: continue
+                    val actor = va?.optJSONObject("name")?.let { clean(it, "full") } ?: ""
+                    val image = va?.optJSONObject("image")?.let { clean(it, "large") } ?: ""
+                    val bio = clean(va ?: JSONObject(), "description")
+                        .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(400)
+                    cast.add(VoiceActor(name, actor, image, bio))
+                }
+            }
+            AniDetail(media, related, studio, clean(m, "format"), trailerUrl,
+                date("startDate"), date("endDate"), epTitles, seasons, songs.first, songs.second, cast)
         } catch (e: Exception) { null }
     }
 }

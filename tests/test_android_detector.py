@@ -19,6 +19,17 @@ class TestShareURL(unittest.TestCase):
         self.assertEqual(r["domain"], "miruro.cx")
         self.assertEqual(r["method"], "share")
 
+    def test_other_sources(self):
+        for url, ep in [
+            ("https://hianime.to/watch/solo-leveling-123?ep=5", 5),
+            ("https://hanime.tv/videos/hentai/some-show", 1),
+            ("https://9anime.to/watch/show.abc123/episode-7", 7),
+        ]:
+            with self.subTest(url=url):
+                r = parse_share_url(url)
+                self.assertIsNotNone(r)
+                self.assertEqual(r["episode"], ep)
+
     def test_rejects_spoof_and_http(self):
         for url in [
             "http://miruro.cx/watch/abcdefghijklmnopqrst/show?ep=1",

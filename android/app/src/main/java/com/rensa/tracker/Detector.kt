@@ -7,7 +7,11 @@ import java.util.Locale
 object Detector {
     private val domains = setOf(
         "miruro.to", "miruro.tv", "miruro.bz", "miruro.cx", "miruro.pw",
-        "miruro.ws", "miruro.ru", "miruro.com", "miruro.moe"
+        "miruro.ws", "miruro.ru", "miruro.com", "miruro.moe",
+        "hianime.to", "hianime.tv", "hianimez.to", "hanime.tv", "hanime.me",
+        "hanime.com", "hanime.app", "hanime.io", "9anime.to", "9anime.id",
+        "gogoanime.gg", "gogoanime.ai", "animepahe.ru", "animepahe.com",
+        "zoro.to", "aniwatch.to", "kickassanime.ro", "animetime.gg"
     )
     private val browsers = setOf(
         "com.android.chrome", "com.brave.browser", "org.mozilla.firefox",
@@ -29,7 +33,7 @@ object Detector {
     data class Detected(val title: String, val episode: Int, val method: String,
                         val identifier: String = "")
 
-    /** Deterministic: a Miruro watch URL shared from any browser. */
+    /** Deterministic: a supported streaming URL shared from any browser. */
     fun fromShareUrl(raw: String?): Detected? {
         if (raw == null || raw.length > 2048) return null
         val uri = try { URI.create(raw) } catch (e: Exception) { return null }
@@ -37,11 +41,26 @@ object Detector {
         val host = (uri.host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
         if (host !in domains) return null
         val parts = (uri.path ?: "").split("/").filter { it.isNotEmpty() }
-        if (parts.size < 3 || parts[0] != "watch" || !idRegex.matches(parts[1])) return null
-        val ep = (uri.query ?: "").split("&")
-            .firstOrNull { it.startsWith("ep=") }?.removePrefix("ep=")?.toIntOrNull() ?: return null
+        if (parts.isEmpty() || parts.contains("info")) return null
+
+        // Episode from ?ep= / ?episode=, or from path forms like /episode-5
+        val queryEp = (uri.query ?: "").split("&").firstNotNullOfOrNull { pair ->
+            listOf("ep=", "episode=").firstNotNullOfOrNull { prefix ->
+                if (pair.startsWith(prefix)) pair.removePrefix(prefix).toIntOrNull() else null
+            }
+        }
+        val pathEp = parts.firstNotNullOfOrNull { part ->
+            Regex("(?i)^(?:episode|ep)[-_/]?(\\d+)").find(part)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        val ep = queryEp ?: pathEp ?: if (host.startsWith("miruro.")) return null else 1
         if (ep !in 1..100_000) return null
-        return Detected(parts[2], ep, "share", parts[1])
+
+        val slugPart = parts.lastOrNull { !it.matches(Regex("(?i)^ep(?:isode)?[-_]?\\d+$")) && !idRegex.matches(it) }
+            ?: parts.last()
+        val title = slugPart.replace(Regex("[-_]"), " ").trim().take(120)
+            .ifBlank { host }
+        val identifier = parts.firstOrNull { idRegex.matches(it) } ?: "$host-$slugPart"
+        return Detected(title.replaceFirstChar { it.uppercase() }, ep, "share", identifier)
     }
 
     /** Opportunistic: a browser media notification title. Conservative. */

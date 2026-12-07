@@ -7,4 +7,6 @@
     <TextView android:id="@+id/label" android:layout_width="0dp" android:layout_height="wrap_content"
         android:layout_weight="1" android:layout_marginStart="12dp"
         android:textColor="#161b26" android:textSize="15sp"/>
+    <Button android:id="@+id/plus" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="+1" android:minWidth="48dp"/>
 </LinearLayout>

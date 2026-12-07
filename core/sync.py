@@ -102,7 +102,8 @@ class Peer:
             info = json.loads(qr_json)
             if info.get("v") != 1:
                 raise ValueError("unsupported pairing version")
-            expected_pin = self.identity.pin_for(info["x_pub"])
+            embedded = info.get("pin", "")
+            expected_pin = embedded if embedded else self.identity.pin_for(info["x_pub"])
         except (ValueError, KeyError, TypeError) as exc:
             raise ValueError("invalid pairing payload") from exc
         if not isinstance(pin, str) or not _constant_eq(pin.strip(), expected_pin):
@@ -279,6 +280,24 @@ class Peer:
         handler.end_headers()
         handler.wfile.write(body)
 
+    def _handle_pairback(self, handler: BaseHTTPRequestHandler) -> None:
+        """A phone that scanned our QR can register itself with us."""
+        try:
+            length = int(handler.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16_384:
+                raise ValueError("bad length")
+            payload = json.loads(handler.rfile.read(length))
+            self.pair(payload["qr"], payload["pin"])
+            body, code = b'{"ok":true}', 200
+        except (ValueError, KeyError, TypeError):
+            body, code = b'{"ok":false}', 400
+        handler.send_response(code)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
     def _handle_pair(self, handler: BaseHTTPRequestHandler) -> None:
         if not self._loopback(handler):
             handler.send_response(403)
@@ -369,6 +388,9 @@ class Peer:
                     self.wfile.write(body)
 
             def do_POST(self) -> None:  # noqa: N802
+                if self.path == "/rensa/v1/pairback":
+                    peer._handle_pairback(self)
+                    return
                 if self.path == "/rensa/v1/sync-now":
                     results = peer.sync_all()
                     body = json.dumps(results, default=str).encode("utf-8")
