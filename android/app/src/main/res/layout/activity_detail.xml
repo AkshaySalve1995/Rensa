@@ -28,19 +28,19 @@
         android:textColor="#e8edf7" android:textSize="14sp"/>
     <LinearLayout android:orientation="horizontal" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:padding="16dp">
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnWatching" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/btnWatching" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Watching"/>
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnLater" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/btnLater" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Watch Later"/>
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnUpcoming" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/btnUpcoming" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Upcoming"/>
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnWatched" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/btnWatched" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Watched"/>
     </LinearLayout>
     <TextView android:id="@+id/releaseDate" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:paddingLeft="16dp" android:paddingRight="16dp"
         android:textColor="#93a2bf" android:textSize="13sp"/>
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnTrailer" android:layout_width="wrap_content"
+    <Button android:id="@+id/btnTrailer" android:layout_width="wrap_content"
         android:layout_height="wrap_content" android:layout_margin="16dp"
         android:text="▶ Watch trailer"/>
 

@@ -1,11 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="RensaTheme" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">@color/rensa_accent</item>
-        <item name="colorOnPrimary">@android:color/white</item>
-        <item name="colorSecondary">@color/rensa_accent</item>
-        <item name="colorOnSecondary">@android:color/white</item>
-        <item name="colorSurface">@color/rensa_surface</item>
-        <item name="colorOnSurface">@color/rensa_on_surface</item>
-    </style>
+    <style name="RensaTheme" parent="Theme.AppCompat.Light.NoActionBar" />
 </resources>

@@ -236,12 +236,28 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
 
     private fun dashboard(): String {
         val entries = LibraryDb(ctx).use { it.all() }
+        fun statusOptions(current: String) = listOf("watching", "watch_later", "upcoming", "watched")
+            .joinToString("") { s -> "<option value='$s' ${if (s == current) "selected" else ""}>$s</option>" }
         val rows = if (entries.isEmpty()) "<li>No entries yet</li>" else entries.joinToString("\n") {
-            "<li style='margin:8px 0'><a style='color:#7c5cff;text-decoration:none' href='/anime?" +
-            (it.animeId.toIntOrNull()?.let { id -> "id=$id" } ?: "q=${URLEncoder.encode(it.title, "UTF-8")}") +
-            "'><b>${esc(it.title)}</b></a> — ${esc(it.status)} · ep ${it.progress}/${it.total} " +
-            "<form method='post' action='/delete' style='display:inline'><input type='hidden' name='id' value='${esc(it.animeId)}'>" +
-            "<button class='danger' style='padding:3px 8px'>Delete</button></form></li>"
+            val e = it
+            val link = "/anime?" + (e.animeId.toIntOrNull()?.let { id -> "id=$id" }
+                ?: "q=${URLEncoder.encode(e.title, "UTF-8")}")
+            val cover = if (e.cover.isNotBlank())
+                "<img src='${esc(e.cover)}' style='width:48px;height:64px;object-fit:cover;border-radius:6px'>"
+            else "<div style='width:48px;height:64px;background:#253047;border-radius:6px'></div>"
+            val pill = when (e.status) {
+                "watching" -> "#7c5cff"; "watched" -> "#3ddc97"; "upcoming" -> "#ffb020"; else -> "#93a2bf"
+            }
+            "<li style='display:flex;gap:12px;align-items:center;margin:10px 0;background:#161b26;padding:10px;border-radius:12px'>" +
+            cover + "<div style='flex:1'><a style='color:#fff;text-decoration:none;font-weight:600' href='$link'>${esc(e.title)}</a>" +
+            "<br><span style='font-size:11px;color:$pill'>● ${e.status.replace('_', ' ')}</span> " +
+            "<span style='color:#93a2bf;font-size:12px'>ep ${e.progress}/${e.total}</span></div>" +
+            "<form method='post' action='/move' style='display:flex;gap:4px;align-items:center'>" +
+            "<input type='hidden' name='id' value='${esc(e.animeId)}'>" +
+            "<select name='status' style='padding:4px'>${statusOptions(e.status)}</select>" +
+            "<button style='padding:4px 8px'>Move</button></form>" +
+            "<form method='post' action='/delete' style='display:inline'><input type='hidden' name='id' value='${esc(e.animeId)}'>" +
+            "<button class='danger' style='padding:4px 8px'>Del</button></form></li>"
         }
         val wm = ctx.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
         val ip = android.text.format.Formatter.formatIpAddress(wm.connectionInfo.ipAddress)
@@ -549,6 +565,19 @@ function pick(id,title,total,cover,source){
                                                 else -> ""
                                             }
                                             if (added.isBlank()) "Could not read that URL" else "Added $added"
+                                        }
+                                        "/move" -> {
+                                            val f = form(body)
+                                            val entry = LibraryDb(ctx).use { db ->
+                                                db.all().firstOrNull { it.animeId == f["id"] }
+                                            }
+                                            if (entry != null && f["status"] in setOf(
+                                                    "watching", "watch_later", "upcoming", "watched")) {
+                                                entry.status = f["status"]!!
+                                                LibraryDb(ctx).use { it.put(entry) }
+                                            }
+                                            respond(303, "", "Location: /\r\n")
+                                            return@Thread
                                         }
                                         "/sync" -> if (peers().isEmpty())
                                             "No paired devices. Use My QR / Scan QR in the app first."

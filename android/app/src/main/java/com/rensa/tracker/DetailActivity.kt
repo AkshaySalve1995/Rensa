@@ -6,8 +6,6 @@ import android.view.View
 import java.net.URLEncoder
 import android.view.LayoutInflater
 import android.widget.Button
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -117,7 +115,7 @@ class DetailActivity : AppCompatActivity() {
             }
             name.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl))) }
             card.setOnClickListener {
-                if (va.bio.isNotBlank()) MaterialAlertDialogBuilder(this)
+                if (va.bio.isNotBlank()) android.app.AlertDialog.Builder(this)
                     .setTitle("${va.actor} — ${va.character}").setMessage(va.bio)
                     .setPositiveButton("View roles") { _, _ ->
                         startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl)))

@@ -15,8 +15,6 @@ import androidx.drawerlayout.widget.DrawerLayout
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -117,7 +115,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val hamburger = MaterialButton(this).apply { text = "☰"; layoutParams = LinearLayout.LayoutParams(wrap(), wrap()) }
+        val hamburger = Button(this).apply { text = "☰"; layoutParams = LinearLayout.LayoutParams(wrap(), wrap()) }
         val appTitle = TextView(this).apply {
             text = "🎌 Rensa"; textSize = 20f; setTextColor(currentAccent)
             setPadding(14, 0, 0, 0)
@@ -130,10 +128,10 @@ class MainActivity : AppCompatActivity() {
             hint = "Search anime by title (AniList)"; setTextColor(fgColor)
             setHintTextColor(if (dark) 0xFF93A2BF.toInt() else 0xFF777777.toInt())
         }
-        val searchBtn = MaterialButton(this).apply { text = "Search AniList" }
+        val searchBtn = Button(this).apply { text = "Search AniList" }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabButtons = tabs.map { key ->
-            MaterialButton(this).apply {
+            Button(this).apply {
                 text = key.replace('_', ' ').uppercase()
                 layoutParams = LinearLayout.LayoutParams(0, wrap(), 1f)
                 setOnClickListener { currentTab = key; refresh(); updateTabStyles(tabButtons) }
@@ -230,7 +228,7 @@ class MainActivity : AppCompatActivity() {
                     if (showIfNone) toast("You're on the latest version")
                     return@runOnUiThread
                 }
-                MaterialAlertDialogBuilder(this)
+                android.app.AlertDialog.Builder(this)
                     .setTitle("Update available: ${release.tag}")
                     .setMessage(release.notes.take(500).ifBlank { "A new APK is available." })
                     .setPositiveButton("Download & install") { _, _ ->
@@ -348,6 +346,7 @@ class MainActivity : AppCompatActivity() {
                 val now = if (e.status == "watching" && e.progress > 0) "● NOW WATCHING · " else ""
                 text = now + "${e.title} · ${e.status.replace('_', ' ')} · ep ${e.progress}/${e.total}"
                 setTextColor(fgColor)
+                setOnClickListener { openEntry(e) }
             }
             val img = v.findViewById<ImageView>(R.id.cover)
             val cached = if (e.cover.isNotBlank()) e.cover else coverCache[e.animeId] ?: ""
@@ -389,7 +388,7 @@ class MainActivity : AppCompatActivity() {
         val labels = results.map {
             "${it.title} (${it.year}) · ${it.episodes} eps · ${it.source}"
         }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Search results")
             .setItems(labels) { _, which ->
                 val r = results[which]
@@ -402,7 +401,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun chooseList(r: AniResult) {
         val options = arrayOf("Watching", "Watch Later", "Upcoming")
-        MaterialAlertDialogBuilder(this).setTitle("Add ${r.title} to")
+        android.app.AlertDialog.Builder(this).setTitle("Add ${r.title} to")
             .setItems(options) { _, which ->
                 val status = listOf("watching", "watch_later", "upcoming")[which]
                 val progress = if (status == "upcoming" && r.nextEpisode > 1) r.nextEpisode - 1 else 0
@@ -435,28 +434,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showEntryMenu(e: Entry) {
-        val id = e.animeId.toIntOrNull()
-        MaterialAlertDialogBuilder(this)
+        val actions = arrayOf("View details", "Move to another list", "Edit progress", "Delete")
+        android.app.AlertDialog.Builder(this)
             .setTitle(e.title.ifBlank { "(untitled)" })
-            .setMessage("${e.status.replace('_', ' ')} · episode ${e.progress}/${e.total}\n\nOpen details for synopsis, songs, cast and seasons.")
-            .setPositiveButton("Details") { _, _ ->
-                if (id != null) startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
-                else {
-                    toast("Looking up ${e.title}...")
-                    Thread {
-                        val found = AniList.search(e.title.replace('-', ' '), "auto").firstOrNull()
-                        runOnUiThread {
-                            if (found != null) startActivity(Intent(this, DetailActivity::class.java)
-                                .putExtra("id", found.id))
-                            else toast("No AniList match for ${e.title}")
-                        }
-                    }.start()
+            .setMessage("${e.status.replace('_', ' ')} · episode ${e.progress}/${e.total}")
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> openEntry(e)
+                    1 -> moveEntry(e)
+                    2 -> editEntry(e)
+                    3 -> { LibraryDb(this).use { it.delete(e.animeId) }; refresh() }
                 }
-            }
-            .setNeutralButton("Edit progress") { _, _ -> editEntry(e) }
-            .setNegativeButton("Delete") { _, _ ->
-                LibraryDb(this).use { it.delete(e.animeId) }
+            }.show()
+    }
+
+    private fun moveEntry(e: Entry) {
+        val statuses = arrayOf("watching", "watch_later", "upcoming", "watched")
+        android.app.AlertDialog.Builder(this).setTitle("Move ${e.title} to")
+            .setSingleChoiceItems(statuses, statuses.indexOf(e.status).coerceAtLeast(0)) { dialog, which ->
+                e.status = statuses[which]
+                LibraryDb(this).use { it.put(e) }
+                dialog.dismiss()
                 refresh()
+                toast("Moved to ${statuses[which].replace('_', ' ')}")
             }.show()
     }
 
@@ -473,7 +473,7 @@ class MainActivity : AppCompatActivity() {
             addView(TextView(context).apply { text = "Episodes watched" })
             addView(ep); addView(spinner)
         }
-        MaterialAlertDialogBuilder(this).setTitle("Edit ${e.title}")
+        android.app.AlertDialog.Builder(this).setTitle("Edit ${e.title}")
             .setView(box)
             .setPositiveButton("Save") { _, _ ->
                 e.progress = ep.text.toString().toIntOrNull()?.coerceIn(0, 100_000) ?: e.progress
@@ -511,7 +511,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             addView(image); addView(label)
         }
-        MaterialAlertDialogBuilder(this)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Scan with another Rensa device")
             .setView(box).setPositiveButton("OK", null).show()
     }
@@ -557,7 +557,7 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf("Auto (AniList → Kitsu)", "AniList only", "Kitsu only")
         val values = arrayOf("auto", "anilist", "kitsu")
         val current = values.indexOf(p.getString("provider", "auto")).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this).setTitle("Search provider")
+        android.app.AlertDialog.Builder(this).setTitle("Search provider")
             .setSingleChoiceItems(labels, current) { dialog, which ->
                 p.edit().putString("provider", values[which]).apply()
                 toast("Provider: ${labels[which]}"); dialog.dismiss()
@@ -566,7 +566,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun urlAddDialog() {
         val input = EditText(this).apply { hint = "AniList / Kitsu / Miruro URL or ID" }
-        MaterialAlertDialogBuilder(this).setTitle("Add by URL or ID")
+        android.app.AlertDialog.Builder(this).setTitle("Add by URL or ID")
             .setView(input)
             .setPositiveButton("Add") { _, _ ->
                 val text = input.text.toString().trim()
@@ -601,10 +601,10 @@ class MainActivity : AppCompatActivity() {
         val peers = sync.peers()
         if (peers.isEmpty()) { toast("No paired devices yet"); return }
         val labels = peers.map { "${it.id.take(12)} · ${it.addr}:${it.port}" }.toTypedArray()
-        MaterialAlertDialogBuilder(this).setTitle("Paired devices")
+        android.app.AlertDialog.Builder(this).setTitle("Paired devices")
             .setItems(labels) { _, i ->
                 val peer = peers[i]
-                MaterialAlertDialogBuilder(this)
+                android.app.AlertDialog.Builder(this)
                     .setTitle("Forget ${peer.id.take(12)}?")
                     .setMessage("This device will no longer sync with it.")
                     .setPositiveButton("Forget") { _, _ ->
@@ -620,7 +620,7 @@ class MainActivity : AppCompatActivity() {
         val options = arrayOf("Purple", "Crimson", "Ocean", "Amber")
         val colors = intArrayOf(0xFF7C5CFF.toInt(), 0xFFE5484D.toInt(),
             0xFF0096C7.toInt(), 0xFFF59F00.toInt())
-        MaterialAlertDialogBuilder(this).setTitle("Appearance")
+        android.app.AlertDialog.Builder(this).setTitle("Appearance")
             .setSingleChoiceItems(options, p.getInt("accent", 0)) { dialog, which ->
                 p.edit().putInt("accent", which).apply()
                 applyAccent(colors[which])
@@ -641,7 +641,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showWebCode() {
         val tv = TextView(this).apply { textSize = 22f; setPadding(24, 24, 24, 24) }
-        val dialog = MaterialAlertDialogBuilder(this).setTitle("Browser login code")
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Browser login code")
             .setView(tv).setPositiveButton("OK", null).create()
         val handler = Handler(mainLooper)
         val update = object : Runnable {
@@ -695,7 +695,7 @@ class MainActivity : AppCompatActivity() {
             addView(image)
             addView(TextView(context).apply { text = "Scan to pair, or share the link" })
         }
-        MaterialAlertDialogBuilder(this).setTitle("Invite QR")
+        android.app.AlertDialog.Builder(this).setTitle("Invite QR")
             .setView(box)
             .setPositiveButton("Share link") { _, _ ->
                 val send = Intent(Intent.ACTION_SEND).apply {
@@ -726,7 +726,7 @@ class MainActivity : AppCompatActivity() {
         val qr = EditText(this).apply { hint = "Other device QR JSON" }
         val pin = EditText(this).apply { hint = "6-digit PIN" }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(qr); addView(pin) }
-        MaterialAlertDialogBuilder(this).setTitle("Pair device")
+        android.app.AlertDialog.Builder(this).setTitle("Pair device")
             .setView(box)
             .setPositiveButton("Pair") { _, _ ->
                 try {
