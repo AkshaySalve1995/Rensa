@@ -45,6 +45,7 @@ object Updater {
                 val conn = URL(RELEASES_API).openConnection() as HttpURLConnection
                 conn.connectTimeout = 8_000; conn.readTimeout = 12_000
                 conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.setRequestProperty("User-Agent", "Rensa-App/1.0")
                 val raw = conn.inputStream.bufferedReader().use(BufferedReader::readText)
                 conn.disconnect()
                 val obj = JSONObject(raw)

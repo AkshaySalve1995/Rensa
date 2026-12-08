@@ -34,6 +34,7 @@
                 <data android:scheme="rensa" android:host="pair" />
                 <data android:scheme="rensa" android:host="relay" />
                 <data android:scheme="rensa" android:host="testupcoming" />
+                <data android:scheme="rensa" android:host="checkupdate" />
             </intent-filter>
         </activity>
 

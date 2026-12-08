@@ -199,6 +199,7 @@ class MainActivity : AppCompatActivity() {
             if (uri.scheme == "rensa") {
                 if (uri.host == "relay") triggerRelay()
                 else if (uri.host == "testupcoming") testUpcoming()
+                else if (uri.host == "checkupdate") checkForUpdate(true)
                 else handleQr(uri.toString())
             }
         }
@@ -217,6 +218,7 @@ class MainActivity : AppCompatActivity() {
         if (intent.data?.scheme == "rensa") {
             if (intent.data?.host == "relay") triggerRelay()
             else if (intent.data?.host == "testupcoming") testUpcoming()
+            else if (intent.data?.host == "checkupdate") checkForUpdate(true)
             else handleQr(intent.data.toString())
         }
     }
