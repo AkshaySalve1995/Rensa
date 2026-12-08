@@ -224,6 +224,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkForUpdate(showIfNone: Boolean) {
+        if (showIfNone) toast("Checking for updates...")
         Updater.check { release ->
             runOnUiThread {
                 if (release == null) {
@@ -550,7 +551,7 @@ class MainActivity : AppCompatActivity() {
             13 -> urlAddDialog()
             14 -> triggerRelay()
             15 -> Thread { EpisodeNotifier.checkNow(this) }.start()
-            16 -> checkForUpdate(false)
+            16 -> checkForUpdate(true)
         }
     }
 
