@@ -1,0 +1,111 @@
+package com.rensa.tracker
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * In-app updater using GitHub Releases as the distribution channel.
+ *
+ * Android does not allow fully silent APK installs: the user must grant
+ * "Install unknown apps" once and confirm the install prompt. Everything else
+ * (checking, downloading, launching the installer) happens in the app.
+ */
+object Updater {
+    private const val RELEASES_API =
+        "https://api.github.com/repos/AkshaySalve1995/Rensa/releases/latest"
+
+    data class Release(val tag: String, val apkUrl: String, val notes: String)
+
+    /** Pure version compare for unit tests: "v0.2" is newer than "0.1". */
+    fun isNewer(latest: String, current: String): Boolean {
+        fun parts(s: String) = s.trim().removePrefix("v").split(".").map {
+            it.toIntOrNull() ?: 0
+        }
+        val a = parts(latest); val b = parts(current)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    fun check(onResult: (Release?) -> Unit) {
+        Thread {
+            val release = try {
+                val conn = URL(RELEASES_API).openConnection() as HttpURLConnection
+                conn.connectTimeout = 8_000; conn.readTimeout = 12_000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                val raw = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+                conn.disconnect()
+                val obj = JSONObject(raw)
+                val tag = obj.optString("tag_name", "")
+                val assets = obj.optJSONArray("assets")
+                var apk = ""
+                if (assets != null) for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    val name = a.optString("name", "")
+                    if (name.endsWith(".apk")) {
+                        apk = a.optString("browser_download_url", "")
+                        break
+                    }
+                }
+                if (tag.isNotBlank() && apk.isNotBlank() &&
+                    isNewer(tag, BuildConfig.VERSION_NAME))
+                    Release(tag, apk, obj.optString("body", "")) else null
+            } catch (e: Exception) { null }
+            onResult(release)
+        }.apply { isDaemon = true }.start()
+    }
+
+    fun canInstall(ctx: Context): Boolean =
+        ctx.packageManager.canRequestPackageInstalls()
+
+    fun openInstallPermission(ctx: Context) {
+        val uri = Uri.parse("package:${ctx.packageName}")
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, uri))
+    }
+
+    fun downloadAndInstall(activity: Activity, url: String) {
+        Thread {
+            try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 10_000; conn.readTimeout = 30_000
+                val file = File(activity.cacheDir, "rensa-update.apk")
+                conn.inputStream.use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+                conn.disconnect()
+                val uri = FileProvider.getUriForFile(
+                    activity, "${activity.packageName}.fileprovider", file)
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.runOnUiThread {
+                    if (canInstall(activity)) activity.startActivity(intent)
+                    else {
+                        Toast.makeText(activity,
+                            "Allow Rensa to install unknown apps, then tap Update again",
+                            Toast.LENGTH_LONG).show()
+                        openInstallPermission(activity)
+                    }
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+}

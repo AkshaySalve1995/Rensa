@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
         EpisodeNotifier.schedule(this)
         Thread { EpisodeNotifier.checkNow(this) }.start()
+        checkForUpdate(false)
         // Remove any blank entries created by older builds.
         LibraryDb(this).use { db ->
             db.all().filter { it.title.isBlank() || it.animeId.isBlank() }
@@ -168,7 +169,7 @@ class MainActivity : AppCompatActivity() {
             "Sync now", "My QR", "Scan QR", "Invite QR", "Pair device (QR + PIN)",
             "Manage devices", "Web login code", "Theme", "Notifications",
             "Backup", "Restore", "Share APK", "Search provider", "Add by URL / ID",
-            "Relay sync (any network)", "Check upcoming now"
+            "Relay sync (any network)", "Check upcoming now", "Check for update"
         )
         labels.forEachIndexed { index, label ->
             drawerPanel.addView(TextView(this).apply {
@@ -217,6 +218,24 @@ class MainActivity : AppCompatActivity() {
             if (intent.data?.host == "relay") triggerRelay()
             else if (intent.data?.host == "testupcoming") testUpcoming()
             else handleQr(intent.data.toString())
+        }
+    }
+
+    private fun checkForUpdate(showIfNone: Boolean) {
+        Updater.check { release ->
+            runOnUiThread {
+                if (release == null) {
+                    if (showIfNone) toast("You're on the latest version")
+                    return@runOnUiThread
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Update available: ${release.tag}")
+                    .setMessage(release.notes.take(500).ifBlank { "A new APK is available." })
+                    .setPositiveButton("Download & install") { _, _ ->
+                        Updater.downloadAndInstall(this, release.apkUrl)
+                    }
+                    .setNegativeButton("Later", null).show()
+            }
         }
     }
 
@@ -510,6 +529,7 @@ class MainActivity : AppCompatActivity() {
             13 -> urlAddDialog()
             14 -> triggerRelay()
             15 -> Thread { EpisodeNotifier.checkNow(this) }.start()
+            16 -> checkForUpdate(false)
         }
     }
 

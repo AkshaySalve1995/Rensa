@@ -139,6 +139,20 @@ Verified with two installed app instances acting as two phones:
   instead of the airplane-mode flag. Verified `Sync: {…=4}` with airplane mode ON
   and Wi‑Fi connected.
 
+### In-app updates (no Play Store)
+
+The app checks GitHub Releases on startup and via **☰ → Check for update**.
+If a newer tag exists with an `.apk` asset, it offers **Download & install**.
+Android requires the user to allow *Install unknown apps* once and confirm the
+install prompt — fully silent updates are not permitted by Android.
+
+Publish a new version with:
+```bash
+GITHUB_TOKEN=<pat-with-repo-scope> python3 scripts/release.py v0.2 "release notes"
+```
+This builds the APK and uploads it as a GitHub Release asset. `requirements.txt`
+lists `cryptography` and `paho-mqtt` for the desktop relay.
+
 ### Cross-network relay (pair once, sync on any network)
 
 QR codes now carry a random **relay key**. After pairing, each device subscribes
