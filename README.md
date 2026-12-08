@@ -171,6 +171,14 @@ recipient's relay key, so the paired device auto-adds the scanner as a peer
 (`pairback`). Verified: a single scan paired both apps and sync converged with
 no "unknown peer" errors.
 
+The UI now uses **Material 3 expressive styling** (Material buttons, tonal
+Material dialogs, rounded surfaces and Material You dynamic colour on supported
+devices). In-app Dark/Light still works alongside it.
+
+Voice actors appear as photo cards; tap a name/photo to open their AniList staff
+page (their other roles). OP/ED songs have tappable **YouTube** and **Spotify**
+search links.
+
 Detail pages now include **real OP/ED song names** via Tenrai's free
 `/v1/anime/{mal_id}/themes` (no key), plus **voice actors with bios**, trailer,
 release dates, episode titles, seasons and related anime — on both Android and

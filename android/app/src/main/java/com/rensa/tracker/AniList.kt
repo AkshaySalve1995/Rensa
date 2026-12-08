@@ -15,7 +15,7 @@ data class AniResult(
 )
 
 data class VoiceActor(val character: String, val actor: String,
-                      val image: String, val bio: String)
+                      val image: String, val bio: String, val staffUrl: String = "")
 
 data class AniDetail(val media: AniResult, val related: List<AniResult>,
                      val studio: String, val format: String,
@@ -172,7 +172,7 @@ object AniList {
         val query = """
             query(${'$'}id:Int){Media(id:${'$'}id,type:ANIME){$FIELDS
               relations{edges{relationType node{id title{romaji english} coverImage{large} episodes seasonYear status format}}}
-              characters(perPage:8){edges{role node{name{full} description image{large}} voiceActors(language:JAPANESE){name{full} description image{large}}}}
+              characters(perPage:8){edges{role node{name{full} description image{large}} voiceActors(language:JAPANESE){id name{full} description image{large} siteUrl}}}
             }}
         """.trimIndent()
         val root = post(query, JSONObject().put("id", id)) ?: return null
@@ -219,7 +219,8 @@ object AniList {
                     val image = va?.optJSONObject("image")?.let { clean(it, "large") } ?: ""
                     val bio = clean(va ?: JSONObject(), "description")
                         .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(400)
-                    cast.add(VoiceActor(name, actor, image, bio))
+                    val staffUrl = clean(va ?: JSONObject(), "siteUrl")
+                    cast.add(VoiceActor(name, actor, image, bio, staffUrl))
                 }
             }
             AniDetail(media, related, studio, clean(m, "format"), trailerUrl,

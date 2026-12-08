@@ -3,8 +3,11 @@ package com.rensa.tracker
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import java.net.URLEncoder
 import android.view.LayoutInflater
 import android.widget.Button
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -70,22 +73,59 @@ class DetailActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.episodeList).text = if (d.episodeTitles.isEmpty())
             "Episode titles are not provided by AniList."
         else d.episodeTitles.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
-        findViewById<TextView>(R.id.songs).text = buildString {
-            if (d.openings.isNotEmpty()) append("Opening: ").append(d.openings.joinToString("; "))
-            if (d.endings.isNotEmpty()) {
-                if (isNotBlank()) append("\n")
-                append("Ending: ").append(d.endings.joinToString("; "))
+        val songBox = findViewById<LinearLayout>(R.id.songs)
+        songBox.removeAllViews()
+        fun songRow(label: String, text: String) {
+            songBox.addView(TextView(this).apply {
+                this.text = "$label: $text"
+                setTextColor(0xFFE8EDF7.toInt()); textSize = 13f
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val query = URLEncoder.encode(text, "UTF-8")
+            listOf("YouTube" to "https://www.youtube.com/results?search_query=$query",
+                   "Spotify" to "https://open.spotify.com/search/$query").forEach { (name, url) ->
+                row.addView(TextView(this).apply {
+                    this.text = "▶ $name  "; setTextColor(0xFF7C5CFF.toInt()); textSize = 12f
+                    setPadding(0, 4, 24, 12)
+                    setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                })
             }
-            if (isBlank()) append("No OP/ED data available for this title.")
+            songBox.addView(row)
         }
+        d.openings.forEach { songRow("OP", it) }
+        d.endings.forEach { songRow("ED", it) }
+        if (d.openings.isEmpty() && d.endings.isEmpty())
+            songBox.addView(TextView(this).apply {
+                text = "No OP/ED data available for this title."; setTextColor(0xFF93A2BF.toInt())
+            })
 
-        findViewById<TextView>(R.id.cast).text = if (d.cast.isEmpty()) "No cast data available."
-        else d.cast.joinToString("\n\n") { va ->
-            buildString {
-                append(va.character)
-                if (va.actor.isNotBlank()) append(" — ").append(va.actor)
-                if (va.bio.isNotBlank()) append("\n").append(va.bio)
+        val castRow = findViewById<LinearLayout>(R.id.cast)
+        castRow.removeAllViews()
+        if (d.cast.isEmpty()) castRow.addView(TextView(this).apply {
+            text = "No cast data available."; setTextColor(0xFF93A2BF.toInt())
+        })
+        for (va in d.cast) {
+            val card = layoutInflater.inflate(R.layout.item_cast, castRow, false)
+            val photo = card.findViewById<ImageView>(R.id.photo)
+            if (va.image.isNotBlank()) Glide.with(this).load(va.image).into(photo)
+            else photo.setImageResource(R.drawable.ic_launcher_foreground)
+            val name = card.findViewById<TextView>(R.id.name).apply {
+                text = va.actor.ifBlank { va.character }
             }
+            val staffUrl = va.staffUrl.ifBlank {
+                "https://anilist.co/search/staff?q=" + URLEncoder.encode(va.actor, "UTF-8")
+            }
+            name.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl))) }
+            card.setOnClickListener {
+                if (va.bio.isNotBlank()) MaterialAlertDialogBuilder(this)
+                    .setTitle("${va.actor} — ${va.character}").setMessage(va.bio)
+                    .setPositiveButton("View roles") { _, _ ->
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl)))
+                    }
+                    .setNegativeButton("Close", null).show()
+                else name.performClick()
+            }
+            castRow.addView(card)
         }
 
         val seasonRow = findViewById<LinearLayout>(R.id.seasons)

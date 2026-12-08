@@ -179,8 +179,13 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
             <html><body style="font-family:system-ui;background:#0e1117;color:#e8edf7;padding:24px">
             <a href="/">← Back</a><h2>Anime not found</h2></body></html>""".trimIndent()
         val m = d.media
-        fun list(title: String, items: List<String>) = if (items.isEmpty()) "" else
-            "<h3>$title</h3><p>${esc(items.joinToString(" · "))}</p>"
+        fun songLinks(label: String, items: List<String>) = if (items.isEmpty()) "" else
+            "<h3>$label</h3>" + items.joinToString("<br>") { song ->
+                val q = URLEncoder.encode(song, "UTF-8")
+                "<span>${esc(song)}</span> " +
+                "<a style='color:#7c5cff' href='https://www.youtube.com/results?search_query=$q'>[YouTube]</a> " +
+                "<a style='color:#1ed760' href='https://open.spotify.com/search/$q'>[Spotify]</a>"
+            }
         val seasonCards = if (d.seasons.isEmpty()) "" else d.seasons.joinToString("") { s ->
             "<a style='color:#7c5cff;display:block' href='/anime?id=${s.id}'>${esc(s.title)} (${s.year})</a>"
         }
@@ -207,10 +212,18 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
         ${if (d.trailerUrl.isNotBlank()) "<p><a style='color:#7c5cff' href='${esc(d.trailerUrl)}'>▶ Watch trailer</a></p>" else ""}
         <p>${esc(m.description.ifBlank { "No synopsis available." })}</p>
         <p style="color:#93a2bf">${esc(m.genres)}</p>
-        ${list("Opening", d.openings)}${list("Ending", d.endings)}
-        <h3>Voice actors</h3><p>${esc(d.cast.joinToString(" · ") {
-            if (it.actor.isNotBlank()) "${it.character} — ${it.actor}" else it.character
-        })}</p>
+        ${songLinks("Opening", d.openings)}${songLinks("Ending", d.endings)}
+        <h3>Voice actors</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:12px">
+        ${d.cast.joinToString("") { va ->
+            val url = va.staffUrl.ifBlank {
+                "https://anilist.co/search/staff?q=" + URLEncoder.encode(va.actor, "UTF-8")
+            }
+            "<a href='$url' style='color:#7c5cff;text-decoration:none;width:110px'>" +
+            (if (va.image.isNotBlank()) "<img src='${esc(va.image)}' style='width:90px;height:90px;object-fit:cover;border-radius:8px'><br>" else "") +
+            "<b>${esc(va.actor.ifBlank { va.character })}</b><br><small>${esc(va.character)}</small></a>"
+        }}
+        </div>
         ${d.cast.filter { it.bio.isNotBlank() }.take(3).joinToString("") {
             "<p style='color:#93a2bf'>${esc(it.actor)}: ${esc(it.bio)}</p>"
         }}

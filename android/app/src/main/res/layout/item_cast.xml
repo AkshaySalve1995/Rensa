@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical" android:layout_width="92dp"
+    android:layout_height="wrap_content" android:padding="4dp">
+    <ImageView android:id="@+id/photo" android:layout_width="84dp" android:layout_height="84dp"
+        android:scaleType="centerCrop" android:background="#253047"/>
+    <TextView android:id="@+id/name" android:layout_width="84dp" android:layout_height="wrap_content"
+        android:lines="2" android:ellipsize="end" android:textColor="#7c5cff"
+        android:textSize="11sp" android:layout_marginTop="4dp"/>
+</LinearLayout>

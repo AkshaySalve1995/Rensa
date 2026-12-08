@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rensa_accent">#7C5CFF</color>
+    <color name="rensa_surface">#FFFFFFFF</color>
+    <color name="rensa_on_surface">#FF161B26</color>
+</resources>
