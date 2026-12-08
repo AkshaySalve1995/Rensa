@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#0e1117">
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="16dp">
+        <ImageView android:id="@+id/photo" android:layout_width="120dp" android:layout_height="120dp"
+            android:scaleType="centerCrop" android:background="#253047"/>
+        <TextView android:id="@+id/name" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:textColor="#ffffff"
+            android:textSize="22sp" android:textStyle="bold" android:layout_marginTop="12dp"/>
+        <TextView android:id="@+id/bio" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#93a2bf"
+            android:textSize="13sp" android:layout_marginTop="8dp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Roles" android:textColor="#ffffff" android:textSize="17sp"
+            android:textStyle="bold" android:layout_marginTop="18dp"/>
+        <LinearLayout android:id="@+id/works" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    </LinearLayout>
+</ScrollView>

@@ -15,7 +15,11 @@ data class AniResult(
 )
 
 data class VoiceActor(val character: String, val actor: String,
-                      val image: String, val bio: String, val staffUrl: String = "")
+                      val image: String, val bio: String, val staffUrl: String = "",
+                      val staffId: Int = 0)
+
+data class ActorDetail(val name: String, val image: String, val bio: String,
+                       val works: List<AniResult>)
 
 data class AniDetail(val media: AniResult, val related: List<AniResult>,
                      val studio: String, val format: String,
@@ -44,6 +48,7 @@ object AniList {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json")
         conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("User-Agent", "Rensa-App/1.0")
         try {
             conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             return JSONObject(conn.inputStream.bufferedReader().use(BufferedReader::readText))
@@ -172,7 +177,7 @@ object AniList {
         val query = """
             query(${'$'}id:Int){Media(id:${'$'}id,type:ANIME){$FIELDS
               relations{edges{relationType node{id title{romaji english} coverImage{large} episodes seasonYear status format}}}
-              characters(perPage:8){edges{role node{name{full} description image{large}} voiceActors(language:JAPANESE){id name{full} description image{large} siteUrl}}}
+              characters(perPage:8){edges{role node{name{full} description image{large}} voiceActors(language:JAPANESE){id name{full} description image{large medium} siteUrl}}}
             }}
         """.trimIndent()
         val root = post(query, JSONObject().put("id", id)) ?: return null
@@ -216,15 +221,90 @@ object AniList {
                     val va = node.optJSONArray("voiceActors")?.optJSONObject(0)
                     val name = node.optJSONObject("name")?.let { clean(it, "full") } ?: continue
                     val actor = va?.optJSONObject("name")?.let { clean(it, "full") } ?: ""
-                    val image = va?.optJSONObject("image")?.let { clean(it, "large") } ?: ""
+                    val imgObj = va?.optJSONObject("image")
+                    val image = imgObj?.let { clean(it, "large") }
+                        ?.ifBlank { imgObj?.let { clean(it, "medium") } } ?: ""
                     val bio = clean(va ?: JSONObject(), "description")
                         .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(400)
                     val staffUrl = clean(va ?: JSONObject(), "siteUrl")
-                    cast.add(VoiceActor(name, actor, image, bio, staffUrl))
+                    cast.add(VoiceActor(name, actor, image, bio, staffUrl,
+                        va?.optInt("id", 0) ?: 0))
                 }
             }
             AniDetail(media, related, studio, clean(m, "format"), trailerUrl,
                 date("startDate"), date("endDate"), epTitles, seasons, songs.first, songs.second, cast)
         } catch (e: Exception) { null }
+    }
+
+    /** Voice-actor specific page: bio + every anime/character they voiced. */
+    fun actor(id: Int): ActorDetail? {
+        val q = """
+            query(${'$'}id:Int){
+              Staff(id:${'$'}id){
+                name{full} image{large medium} description
+                characters(perPage:20){nodes{name{full} media(perPage:4,sort:START_DATE_DESC){
+                  nodes{id title{romaji english} coverImage{large} episodes}
+                }}}
+              }
+            }
+        """.trimIndent()
+        val root = try {
+            val conn = URL("https://graphql.anilist.co").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"; conn.connectTimeout = 8_000; conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("User-Agent", "Rensa-App/1.0")
+            conn.outputStream.use { it.write(
+                JSONObject().put("query", q).put("variables", JSONObject().put("id", id))
+                    .toString().toByteArray(Charsets.UTF_8)) }
+            val raw = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+            conn.disconnect(); JSONObject(raw)
+        } catch (e: Exception) { return null }
+        return try {
+            val s = root.getJSONObject("data").getJSONObject("Staff")
+            val img = s.optJSONObject("image")
+            val image = img?.let { clean(it, "large") }
+                ?.ifBlank { img?.let { clean(it, "medium") } } ?: ""
+            val bio = clean(s, "description").replace(Regex("<[^>]+>"), " ")
+                .replace(Regex("\\s+"), " ").take(1500)
+            val works = mutableListOf<AniResult>()
+            s.optJSONObject("characters")?.optJSONArray("nodes")?.let { nodes ->
+                for (i in 0 until nodes.length()) {
+                    val media = nodes.getJSONObject(i).optJSONObject("media")?.optJSONArray("nodes")
+                        ?: continue
+                    for (j in 0 until media.length()) works.add(parse(media.getJSONObject(j)))
+                }
+            }
+            ActorDetail(clean(s.optJSONObject("name") ?: JSONObject(), "full"),
+                image, bio, works.distinctBy { it.id })
+        } catch (e: Exception) { null }
+    }
+
+    /** Episodes airing in the next 7 days, for the Discover section. */
+    fun upcomingWeek(): List<AniResult> {
+        val now = System.currentTimeMillis() / 1000
+        val until = now + 604800
+        val q = """
+            query {
+              Page(page:1, perPage:30){
+                airingSchedules(airingAt_greater:$now, airingAt_lesser:$until, sort:TIME){
+                  episode airingAt
+                  media{id title{romaji english} coverImage{large} episodes}
+                }
+              }
+            }
+        """.trimIndent()
+        val root = post(q, JSONObject()) ?: return emptyList()
+        return try {
+            val arr = root.getJSONObject("data").getJSONObject("Page").getJSONArray("airingSchedules")
+            val out = mutableListOf<AniResult>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val m = o.optJSONObject("media") ?: continue
+                out.add(parse(m).copy(airingAt = o.optLong("airingAt", 0),
+                    nextEpisode = o.optInt("episode", 0)))
+            }
+            out
+        } catch (e: Exception) { emptyList() }
     }
 }

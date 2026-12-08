@@ -76,16 +76,49 @@ object Updater {
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, uri))
     }
 
-    fun downloadAndInstall(activity: Activity, url: String) {
+    fun downloadAndInstall(activity: Activity, url: String, onProgress: (Int) -> Unit = {}) {
+        val manager = activity.getSystemService(android.app.NotificationManager::class.java)
+        fun notify(progress: Int, done: Boolean) {
+            val n = androidx.core.app.NotificationCompat.Builder(activity, "rensa_update")
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Rensa update")
+                .setContentText(if (done) "Download complete" else "Downloading APK… $progress%")
+                .setProgress(100, progress, progress < 0)
+                .setOngoing(!done)
+                .setAutoCancel(done)
+                .build()
+            @Suppress("MissingPermission")
+            manager.notify(9001, n)
+        }
         Thread {
             try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    manager.createNotificationChannel(android.app.NotificationChannel(
+                        "rensa_update", "App updates",
+                        android.app.NotificationManager.IMPORTANCE_LOW))
+                }
+                notify(0, false)
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 10_000; conn.readTimeout = 30_000
+                val total = conn.contentLength
                 val file = File(activity.cacheDir, "rensa-update.apk")
+                var bytes = 0L
                 conn.inputStream.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
+                    file.outputStream().use { output ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            bytes += n
+                            val pct = if (total > 0) (bytes * 100 / total).toInt() else -1
+                            onProgress(pct)
+                            notify(pct, false)
+                        }
+                    }
                 }
                 conn.disconnect()
+                notify(100, true)
                 val uri = FileProvider.getUriForFile(
                     activity, "${activity.packageName}.fileprovider", file)
                 val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -94,7 +127,10 @@ object Updater {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 activity.runOnUiThread {
-                    if (canInstall(activity)) activity.startActivity(intent)
+                    if (canInstall(activity)) {
+                        activity.startActivity(intent)
+                        manager.cancel(9001)
+                    }
                     else {
                         Toast.makeText(activity,
                             "Allow Rensa to install unknown apps, then tap Update again",

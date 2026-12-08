@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var relay: RelaySync
     private lateinit var discoverScroll: HorizontalScrollView
     private lateinit var discoverRow: LinearLayout
+    private lateinit var upcomingBox: LinearLayout
     private lateinit var accentButtons: MutableList<Button>
     private lateinit var listView: ListView
     private lateinit var drawerLayout: DrawerLayout
@@ -148,10 +149,15 @@ class MainActivity : AppCompatActivity() {
 
         discoverRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8, 8, 8, 8) }
         discoverScroll = HorizontalScrollView(this).apply { addView(discoverRow); visibility = View.GONE }
+        upcomingBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+        }
 
-        listOf(search, searchBtn, tabRow, listView, discoverScroll).forEach {
-            root.addView(it, if (it === listView || it === discoverScroll)
-                LinearLayout.LayoutParams(MATCH(), 0, 1f) else sp)
+        listOf(search, searchBtn, tabRow, listView, discoverScroll, upcomingBox).forEach {
+            root.addView(it, when {
+                it === listView || it === upcomingBox -> LinearLayout.LayoutParams(MATCH(), 0, 1f)
+                else -> sp
+            })
         }
 
         accentButtons = mutableListOf(searchBtn, hamburger)
@@ -169,7 +175,7 @@ class MainActivity : AppCompatActivity() {
             "Sync now", "My QR", "Scan QR", "Invite QR", "Pair device (QR + PIN)",
             "Manage devices", "Web login code", "Theme", "Notifications",
             "Backup", "Restore", "Share APK", "Search provider", "Add by URL / ID",
-            "Relay sync (any network)", "Check upcoming now", "Check for update"
+            "Relay sync (any network)", "Check upcoming now", "Check for update", "About"
         )
         labels.forEachIndexed { index, label ->
             drawerPanel.addView(TextView(this).apply {
@@ -301,6 +307,7 @@ class MainActivity : AppCompatActivity() {
     private fun refresh() {
         val isDiscover = currentTab == "discover"
         discoverScroll.visibility = if (isDiscover) View.VISIBLE else View.GONE
+        upcomingBox.visibility = if (isDiscover) View.VISIBLE else View.GONE
         listView.visibility = if (isDiscover) View.GONE else View.VISIBLE
         adapter.notifyDataSetChanged()
         if (isDiscover) loadDiscover() else {
@@ -316,6 +323,12 @@ class MainActivity : AppCompatActivity() {
     private fun loadDiscover() {
         discoverRow.removeAllViews()
         discoverRow.addView(TextView(this).apply { text = "Loading trending…"; setTextColor(0xFF93A2BF.toInt()) })
+        upcomingBox.removeAllViews()
+        upcomingBox.addView(TextView(this).apply {
+            text = "Airing this week (not in your list)"; textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD); setTextColor(currentAccent)
+            setPadding(8, 8, 8, 4)
+        })
         Thread {
             val items = AniList.discover()
             runOnUiThread {
@@ -336,6 +349,55 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+        // Upcoming episodes this week, excluding anything already tracked locally.
+        Thread {
+            val upcoming = AniList.upcomingWeek()
+            val libraryTitles = LibraryDb(this).use { db ->
+                db.all().map { it.title.trim().lowercase() }.toSet()
+            }
+            val filtered = upcoming.filterNot { it.title.trim().lowercase() in libraryTitles }
+            runOnUiThread { bindUpcoming(filtered) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun bindUpcoming(items: List<AniResult>) {
+        // Keep the header (first child), drop previous episode rows.
+        while (upcomingBox.childCount > 1) upcomingBox.removeViewAt(upcomingBox.childCount - 1)
+        if (items.isEmpty()) {
+            upcomingBox.addView(TextView(this).apply {
+                text = "Nothing new this week."; setTextColor(0xFF93A2BF.toInt())
+                setPadding(8, 4, 8, 8)
+            })
+            return
+        }
+        val fmt = java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault())
+        for (r in items) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(8, 6, 8, 6)
+            }
+            row.addView(TextView(this).apply {
+                text = if (r.nextEpisode > 0) "Ep ${r.nextEpisode}" else "New"
+                setTextColor(currentAccent); textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(wrap(), wrap())
+            })
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(TextView(this).apply {
+                text = r.title; setTextColor(fgColor); textSize = 14f
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            val whenText = if (r.airingAt > 0)
+                fmt.format(java.util.Date(r.airingAt * 1000)) else "Time TBA"
+            info.addView(TextView(this).apply {
+                text = whenText; setTextColor(0xFF93A2BF.toInt()); textSize = 12f
+            })
+            row.addView(info, LinearLayout.LayoutParams(0, wrap(), 1f))
+            row.setOnClickListener {
+                startActivity(Intent(this, DetailActivity::class.java).putExtra("id", r.id))
+            }
+            upcomingBox.addView(row)
+        }
     }
 
     inner class EntryAdapter : ArrayAdapter<String>(this, R.layout.item_entry) {
@@ -552,6 +614,7 @@ class MainActivity : AppCompatActivity() {
             14 -> triggerRelay()
             15 -> Thread { EpisodeNotifier.checkNow(this) }.start()
             16 -> checkForUpdate(true)
+            17 -> startActivity(Intent(this, AboutActivity::class.java))
         }
     }
 

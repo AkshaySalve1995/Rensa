@@ -113,7 +113,11 @@ class DetailActivity : AppCompatActivity() {
             val staffUrl = va.staffUrl.ifBlank {
                 "https://anilist.co/search/staff?q=" + URLEncoder.encode(va.actor, "UTF-8")
             }
-            name.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl))) }
+            name.setOnClickListener {
+                if (va.staffId > 0) startActivity(Intent(this, VoiceActorActivity::class.java)
+                    .putExtra("id", va.staffId))
+                else startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl)))
+            }
             card.setOnClickListener {
                 if (va.bio.isNotBlank()) android.app.AlertDialog.Builder(this)
                     .setTitle("${va.actor} — ${va.character}").setMessage(va.bio)

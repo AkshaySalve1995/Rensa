@@ -366,7 +366,8 @@ function tab(name,btn){
  document.getElementById(name).classList.add('on'); btn.classList.add('on');
 }
 var timer=null;
-function q(s){return JSON.stringify(s)}
+var searchItems=[];
+function eh(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function doSearch(){
  clearTimeout(timer);
  var text=document.getElementById('aq').value;
@@ -375,23 +376,26 @@ function doSearch(){
  timer=setTimeout(async function(){
   try{
    var r=await fetch('/search?q='+encodeURIComponent(text)); if(!r.ok)return;
-   var items=await r.json(); var html='';
+   var items=await r.json(); searchItems=items; var html='';
    for(var i=0;i<items.length;i++){
     var x=items[i];
-    html+='<button type="button" onclick="pick('+x.id+','+q(x.title)+','+x.total+','+q(x.cover)+','+q(x.source)+')">'+x.title+' ('+x.year+') · '+x.source+'</button>';
+    html+='<button type="button" data-i="'+i+'">'+eh(x.title)+' ('+eh(x.year)+') · '+eh(x.source)+'</button>';
    }
    box.innerHTML=html;
+   box.querySelectorAll('button').forEach(function(b){
+    b.onclick=function(){pick(searchItems[parseInt(b.getAttribute('data-i'),10)])};
+   });
   }catch(e){box.innerHTML='Search failed'}
  },300)
 }
-function pick(id,title,total,cover,source){
- document.getElementById('aid').value=id;
- document.getElementById('atitle').value=title;
- document.getElementById('atotal').value=total;
- document.getElementById('acover').value=cover;
- document.getElementById('chosen').textContent='Selected: '+title+' ('+source+')';
+function pick(x){
+ document.getElementById('aid').value=x.id;
+ document.getElementById('atitle').value=x.title;
+ document.getElementById('atotal').value=x.total;
+ document.getElementById('acover').value=x.cover;
+ document.getElementById('chosen').textContent='Selected: '+x.title+' ('+x.source+')';
  document.getElementById('suggest').innerHTML='';
- document.getElementById('aq').value=title;
+ document.getElementById('aq').value=x.title;
 }
 </script>
 </body></html>
@@ -584,16 +588,19 @@ function pick(id,title,total,cover,source){
                                         else "Sync: ${syncAll()}"
                                         "/add" -> {
                                             val f = form(body)
-                                            val id = f["id"]?.trim().orEmpty()
-                                            val title = f["title"]?.trim()?.ifBlank { id } ?: id
-                                            if (id.isBlank() || title.isBlank()) throw IllegalArgumentException("Enter an ID or title")
+                                            var id = f["id"]?.trim().orEmpty()
+                                            val title = f["title"]?.trim().orEmpty()
+                                            if (id.isBlank() && title.isNotBlank())
+                                                id = "web-" + Integer.toUnsignedString(title.hashCode())
+                                            if (title.isBlank()) throw IllegalArgumentException("Select an anime first")
+                                            if (id.isBlank()) id = "web-" + Integer.toUnsignedString(title.hashCode())
                                             LibraryDb(ctx).use { db ->
                                                 db.put(Entry(id, title,
                                                     f["status"] ?: "watch_later", 0,
                                                     f["total"]?.toIntOrNull() ?: 0,
                                                     f["cover"] ?: ""))
                                             }
-                                            "Added"
+                                            "Added $title"
                                         }
                                         else -> "Unknown action"
                                     }
