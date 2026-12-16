@@ -262,3 +262,8 @@ and the local bridge endpoints.
   export/import. Nothing is sent to a third party.
 - The app does **not** host, proxy, decode, or cache any video. It stores only
   titles, IDs, episode numbers, and your notes.
+
+## License
+
+Rensa is free software licensed under the **GNU General Public License v3.0**.
+See [LICENSE](LICENSE) for the full text.
