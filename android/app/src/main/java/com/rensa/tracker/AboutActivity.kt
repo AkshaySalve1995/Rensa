@@ -5,19 +5,31 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 
-/** App information + live update progress. */
+/** App information, settings, update progress and changelog. */
 class AboutActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeUtils.apply(this)
         setContentView(R.layout.activity_about)
-        title = "About Rensa"
+        title = "About & settings"
         val identity = Identity.load(this)
         val entries = LibraryDb(this).use { it.all().size }
         val peers = PeerSync(this, identity).peers().size
-        findViewById<TextView>(R.id.version).text = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+        findViewById<TextView>(R.id.version).text =
+            "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
         findViewById<TextView>(R.id.info).text =
-            "Local-first anime tracker\nDevice: ${identity.deviceId}\nLibrary: $entries entries\nPaired devices: $peers\nSync: LAN + encrypted cross-network relay"
+            "Local-first anime tracker\nDevice: ${identity.deviceId}\nLibrary: $entries entries\n" +
+            "Paired devices: $peers\nSync: LAN + encrypted cross-network relay"
+
+        val settings = getSharedPreferences("rensa_settings", MODE_PRIVATE)
+        findViewById<SwitchCompat>(R.id.autoAdd).apply {
+            isChecked = settings.getBoolean("auto_add", true)
+            setOnCheckedChangeListener { _, on ->
+                settings.edit().putBoolean("auto_add", on).apply()
+            }
+        }
 
         val progress = findViewById<ProgressBar>(R.id.progress)
         val status = findViewById<TextView>(R.id.status)
@@ -33,7 +45,7 @@ class AboutActivity : AppCompatActivity() {
                         notes.text = ""
                     } else {
                         status.text = "Update available: ${release.tag}"
-                        notes.text = release.notes.take(800)
+                        notes.text = "What's new:\n" + release.notes.take(800)
                         progress.visibility = android.view.View.VISIBLE
                         Updater.downloadAndInstall(this, release.apkUrl) { pct ->
                             runOnUiThread {
@@ -47,5 +59,8 @@ class AboutActivity : AppCompatActivity() {
                 }
             }
         }
+        val changelog = findViewById<TextView>(R.id.changelog)
+        changelog.text = "Loading changelog…"
+        Updater.changelog { changelog.text = it }
     }
 }

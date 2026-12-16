@@ -3,8 +3,8 @@
     android:orientation="vertical" android:layout_width="110dp"
     android:layout_height="wrap_content" android:padding="4dp">
     <ImageView android:id="@+id/cover" android:layout_width="110dp" android:layout_height="155dp"
-        android:scaleType="centerCrop" android:background="#253047"/>
+        android:scaleType="centerCrop" android:background="?attr/rensaCard"/>
     <TextView android:id="@+id/label" android:layout_width="110dp" android:layout_height="wrap_content"
-        android:lines="2" android:ellipsize="end" android:textColor="#161b26"
+        android:lines="2" android:ellipsize="end" android:textColor="?attr/rensaText"
         android:textSize="12sp" android:layout_marginTop="4dp"/>
 </LinearLayout>

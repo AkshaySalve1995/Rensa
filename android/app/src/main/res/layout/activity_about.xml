@@ -1,29 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="#0e1117">
+    android:background="?attr/rensaBg">
     <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:padding="24dp">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="🎌 Rensa" android:textColor="#7c5cff"
+            android:text="🎌 Rensa" android:textColor="?attr/rensaAccent"
             android:textSize="28sp" android:textStyle="bold"/>
         <TextView android:id="@+id/version" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:textColor="#e8edf7"
+            android:layout_height="wrap_content" android:textColor="?attr/rensaText"
             android:textSize="16sp" android:layout_marginTop="10dp"/>
         <TextView android:id="@+id/info" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:textColor="#93a2bf"
+            android:layout_height="wrap_content" android:textColor="?attr/rensaMuted"
             android:textSize="13sp" android:layout_marginTop="10dp"/>
+        <androidx.appcompat.widget.SwitchCompat android:id="@+id/autoAdd"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Auto-add to Watching when opened" android:textColor="?attr/rensaText"
+            android:layout_marginTop="20dp"/>
         <Button android:id="@+id/check" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:text="Check for update"
-            android:layout_marginTop="24dp"/>
+            android:layout_marginTop="12dp"/>
         <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:layout_marginTop="12dp"/>
         <TextView android:id="@+id/status" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:textColor="#e8edf7"
+            android:layout_height="wrap_content" android:textColor="?attr/rensaText"
             android:textSize="13sp" android:layout_marginTop="10dp"/>
         <TextView android:id="@+id/notes" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:textColor="#93a2bf"
+            android:layout_height="wrap_content" android:textColor="?attr/rensaMuted"
             android:textSize="13sp" android:layout_marginTop="10dp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Changelog" android:textColor="?attr/rensaText"
+            android:textSize="17sp" android:textStyle="bold" android:layout_marginTop="24dp"/>
+        <TextView android:id="@+id/changelog" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="?attr/rensaMuted"
+            android:textSize="12sp" android:layout_marginTop="8dp"/>
     </LinearLayout>
 </ScrollView>

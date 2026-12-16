@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:padding="12dp"
+    android:layout_marginBottom="8dp" android:background="?attr/rensaCard">
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+        <ImageView android:id="@+id/thumb" android:layout_width="92dp" android:layout_height="64dp"
+            android:scaleType="centerCrop" android:background="?attr/rensaCard"/>
+        <LinearLayout android:orientation="vertical" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp">
+            <TextView android:id="@+id/title" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="?attr/rensaText"
+                android:textSize="14sp" android:textStyle="bold" android:maxLines="2"/>
+            <TextView android:id="@+id/air" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="?attr/rensaMuted"
+                android:textSize="11sp" android:layout_marginTop="2dp"/>
+            <TextView android:id="@+id/site" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="?attr/rensaAccent"
+                android:textSize="11sp"/>
+        </LinearLayout>
+    </LinearLayout>
+    <RatingBar android:id="@+id/rating" style="?android:attr/ratingBarStyleSmall"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:numStars="10" android:stepSize="1" android:layout_marginTop="8dp"/>
+    <TextView android:id="@+id/note" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="?attr/rensaMuted"
+        android:textSize="12sp" android:layout_marginTop="6dp"/>
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="8dp">
+        <Button android:id="@+id/watched" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="✓ Watched" android:textSize="11sp"/>
+        <Button android:id="@+id/hold" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="⌛ On hold" android:textSize="11sp"/>
+        <Button android:id="@+id/unmark" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="✕ Unmark" android:textSize="11sp"/>
+    </LinearLayout>
+</LinearLayout>

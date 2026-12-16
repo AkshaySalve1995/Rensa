@@ -14,6 +14,7 @@ import com.bumptech.glide.Glide
 class VoiceActorActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeUtils.apply(this)
         setContentView(R.layout.activity_actor)
         title = "Voice actor"
         val id = intent.getIntExtra("id", 0)
@@ -30,23 +31,25 @@ class VoiceActorActivity : AppCompatActivity() {
         val photo = findViewById<ImageView>(R.id.photo)
         if (d.image.isNotBlank()) Glide.with(this).load(d.image)
             .placeholder(R.drawable.ic_launcher_foreground).into(photo)
+        else photo.visibility = View.GONE
         val box = findViewById<LinearLayout>(R.id.works)
         box.removeAllViews()
         if (d.works.isEmpty()) box.addView(TextView(this).apply {
-            text = "No roles listed."; setTextColor(0xFF93A2BF.toInt())
+            text = "No roles listed."; setTextColor(ThemeUtils.muted(this@VoiceActorActivity))
         })
         for (w in d.works) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, 6, 0, 6)
-               gravity = android.view.Gravity.CENTER_VERTICAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
             }
             val img = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(56, 78) }
             if (w.cover.isNotBlank()) Glide.with(this).load(w.cover).into(img)
+            else img.visibility = View.GONE
             row.addView(img)
             row.addView(TextView(this).apply {
                 text = w.title + if (w.year > 0) " (${w.year})" else ""
-                setTextColor(0xFFE8EDF7.toInt()); textSize = 14f
+                setTextColor(ThemeUtils.text(this@VoiceActorActivity)); textSize = 14f
                 setPadding(12, 0, 0, 0)
             })
             row.setOnClickListener { startActivity(Intent(this, DetailActivity::class.java)

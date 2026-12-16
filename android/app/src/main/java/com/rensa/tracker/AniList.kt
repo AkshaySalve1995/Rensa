@@ -16,10 +16,13 @@ data class AniResult(
 
 data class VoiceActor(val character: String, val actor: String,
                       val image: String, val bio: String, val staffUrl: String = "",
-                      val staffId: Int = 0)
+                      val staffId: Int = 0, val characterImage: String = "", val role: String = "")
 
 data class ActorDetail(val name: String, val image: String, val bio: String,
                        val works: List<AniResult>)
+
+data class EpisodeInfo(val number: Int, val title: String, val thumbnail: String,
+                       val url: String, val site: String, val airingAt: Long = 0)
 
 data class AniDetail(val media: AniResult, val related: List<AniResult>,
                      val studio: String, val format: String,
@@ -28,7 +31,8 @@ data class AniDetail(val media: AniResult, val related: List<AniResult>,
                      val seasons: List<AniResult> = emptyList(),
                      val openings: List<String> = emptyList(),
                      val endings: List<String> = emptyList(),
-                     val cast: List<VoiceActor> = emptyList())
+                     val cast: List<VoiceActor> = emptyList(),
+                      val episodes: List<EpisodeInfo> = emptyList())
 
 /** Public AniList GraphQL client. No account, no key, no video data. */
 object AniList {
@@ -37,7 +41,8 @@ object AniList {
         coverImage{large} bannerImage description genres averageScore format
         nextAiringEpisode{episode airingAt}
         startDate{year month day} endDate{year month day}
-        trailer{id site} streamingEpisodes{title}
+        trailer{id site} streamingEpisodes{title thumbnail url site}
+        airingSchedule(perPage:100){nodes{episode airingAt}}
         studios(isMain:true){nodes{name}}
     """
 
@@ -173,68 +178,135 @@ object AniList {
         } catch (e: Exception) { Pair(emptyList(), emptyList()) }
     }
 
-    fun detail(id: Int): AniDetail? {
+    /** Raw detail response — screens cache this and re-parse it for instant reopen. */
+    fun fetchDetailRaw(id: Int): String? {
         val query = """
             query(${'$'}id:Int){Media(id:${'$'}id,type:ANIME){$FIELDS
               relations{edges{relationType node{id title{romaji english} coverImage{large} episodes seasonYear status format}}}
-              characters(perPage:8){edges{role node{name{full} description image{large}} voiceActors(language:JAPANESE){id name{full} description image{large medium} siteUrl}}}
+              characters(perPage:8){edges{role node{name{full} image{large}} voiceActors(language:JAPANESE){id name{full} description image{large medium} siteUrl}}}
             }}
         """.trimIndent()
-        val root = post(query, JSONObject().put("id", id)) ?: return null
+        val payload = JSONObject().put("query", query)
+            .put("variables", JSONObject().put("id", id)).toString()
+        val conn = URL("https://graphql.anilist.co").openConnection() as HttpURLConnection
         return try {
-            val m = root.getJSONObject("data").getJSONObject("Media")
-            val related = mutableListOf<AniResult>()
-            val seasons = mutableListOf<AniResult>()
+            conn.requestMethod = "POST"; conn.connectTimeout = 8_000; conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("User-Agent", "Rensa-App/1.0")
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            conn.inputStream.bufferedReader().use(BufferedReader::readText)
+        } catch (e: Exception) { null } finally { conn.disconnect() }
+    }
+
+    /** Every section is isolated: one bad related/cast/episode node cannot kill the page. */
+    fun parseDetail(raw: String): AniDetail? {
+        val root = try { JSONObject(raw) } catch (e: Exception) { return null }
+        val m = try {
+            root.getJSONObject("data").getJSONObject("Media")
+        } catch (e: Exception) { return null }
+
+        val related = mutableListOf<AniResult>()
+        val seasons = mutableListOf<AniResult>()
+        try {
             val edges = m.optJSONObject("relations")?.optJSONArray("edges")
             if (edges != null) for (i in 0 until edges.length()) {
-                val edge = edges.getJSONObject(i)
-                val node = edge.optJSONObject("node") ?: continue
-                val item = parse(node)
-                related.add(item)
-                val relation = edge.optString("relationType", "")
-                if (relation in setOf("PREQUEL", "SEQUEL") ||
-                    clean(node, "format") in setOf("TV", "TV_SHORT")) seasons.add(item)
-            }
-            val studio = m.optJSONObject("studios")?.optJSONArray("nodes")
-                ?.optJSONObject(0)?.optString("name", "") ?: ""
-            val trailer = m.optJSONObject("trailer")
-            val trailerUrl = if (trailer != null && clean(trailer, "site") == "youtube")
-                "https://www.youtube.com/watch?v=${clean(trailer, "id")}" else ""
-            fun date(field: String): String {
-                val o = m.optJSONObject(field) ?: return ""
-                val y = o.optInt("year", 0); val mo = o.optInt("month", 0); val d = o.optInt("day", 0)
-                return if (y > 0) "$y" + (if (mo > 0) "-${"%02d".format(mo)}" else "") +
-                    (if (d > 0) "-${"%02d".format(d)}" else "") else ""
-            }
-            val epTitles = mutableListOf<String>()
-            m.optJSONArray("streamingEpisodes")?.let { arr ->
-                for (i in 0 until arr.length())
-                    clean(arr.getJSONObject(i), "title").let { if (it.isNotBlank()) epTitles.add(it) }
-            }
-            val media = parse(m)
-            val songs = themes(media.malId)
-            val cast = mutableListOf<VoiceActor>()
-            m.optJSONObject("characters")?.optJSONArray("edges")?.let { arr ->
-                for (i in 0 until minOf(arr.length(), 8)) {
-                    val edge = arr.getJSONObject(i)
+                try {
+                    val edge = edges.getJSONObject(i)
                     val node = edge.optJSONObject("node") ?: continue
-                    val va = node.optJSONArray("voiceActors")?.optJSONObject(0)
-                    val name = node.optJSONObject("name")?.let { clean(it, "full") } ?: continue
-                    val actor = va?.optJSONObject("name")?.let { clean(it, "full") } ?: ""
-                    val imgObj = va?.optJSONObject("image")
-                    val image = imgObj?.let { clean(it, "large") }
-                        ?.ifBlank { imgObj?.let { clean(it, "medium") } } ?: ""
-                    val bio = clean(va ?: JSONObject(), "description")
-                        .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(400)
-                    val staffUrl = clean(va ?: JSONObject(), "siteUrl")
-                    cast.add(VoiceActor(name, actor, image, bio, staffUrl,
-                        va?.optInt("id", 0) ?: 0))
+                    if (node.optInt("id", 0) <= 0) continue
+                    val item = try { parse(node) } catch (e: Exception) { continue }
+                    if (item.title.startsWith("Untitled #")) continue
+                    related.add(item)
+                    val relation = edge.optString("relationType", "")
+                    if (relation in setOf("PREQUEL", "SEQUEL") ||
+                        clean(node, "format") in setOf("TV", "TV_SHORT")) seasons.add(item)
+                } catch (e: Exception) { /* skip one bad relation */ }
+            }
+        } catch (e: Exception) { /* no relations */ }
+
+        val studio = try {
+            m.optJSONObject("studios")?.optJSONArray("nodes")?.optJSONObject(0)
+                ?.optString("name", "") ?: ""
+        } catch (e: Exception) { "" }
+        val trailerUrl = try {
+            val t = m.optJSONObject("trailer")
+            if (t != null && clean(t, "site") == "youtube")
+                "https://www.youtube.com/watch?v=${clean(t, "id")}" else ""
+        } catch (e: Exception) { "" }
+        fun date(field: String): String {
+            val o = m.optJSONObject(field) ?: return ""
+            val y = o.optInt("year", 0); val mo = o.optInt("month", 0); val d = o.optInt("day", 0)
+            return if (y > 0) "$y" + (if (mo > 0) "-${"%02d".format(mo)}" else "") +
+                (if (d > 0) "-${"%02d".format(d)}" else "") else ""
+        }
+
+        val airDates = mutableMapOf<Int, Long>()
+        try {
+            val nodes = m.optJSONObject("airingSchedule")?.optJSONArray("nodes")
+            if (nodes != null) for (i in 0 until nodes.length()) {
+                val n = nodes.getJSONObject(i)
+                val e = n.optInt("episode", 0)
+                if (e > 0) airDates[e] = n.optLong("airingAt", 0)
+            }
+        } catch (e: Exception) { /* no schedule */ }
+
+        val episodes = mutableListOf<EpisodeInfo>()
+        try {
+            m.optJSONArray("streamingEpisodes")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    try {
+                        val o = arr.getJSONObject(i)
+                        val title = clean(o, "title")
+                        if (title.isBlank()) continue
+                        val num = Regex("Episode\\s+(\\d+)", RegexOption.IGNORE_CASE)
+                            .find(title)?.groupValues?.get(1)?.toIntOrNull() ?: (i + 1)
+                        episodes.add(EpisodeInfo(num, title, clean(o, "thumbnail"),
+                            clean(o, "url"), clean(o, "site"), airDates[num] ?: 0))
+                    } catch (e: Exception) { /* skip one bad episode */ }
                 }
             }
-            AniDetail(media, related, studio, clean(m, "format"), trailerUrl,
-                date("startDate"), date("endDate"), epTitles, seasons, songs.first, songs.second, cast)
-        } catch (e: Exception) { null }
+        } catch (e: Exception) { /* no streaming episodes */ }
+        for ((num, at) in airDates) {
+            if (episodes.none { it.number == num })
+                episodes.add(EpisodeInfo(num, "Episode $num", "", "", "", at))
+        }
+        episodes.sortBy { it.number }
+        val epTitles = episodes.map { it.title }
+
+        val media = try { parse(m) } catch (e: Exception) { return null }
+        val cast = mutableListOf<VoiceActor>()
+        try {
+            m.optJSONObject("characters")?.optJSONArray("edges")?.let { arr ->
+                for (i in 0 until minOf(arr.length(), 8)) {
+                    try {
+                        val edge = arr.getJSONObject(i)
+                        val node = edge.optJSONObject("node") ?: continue
+                        val name = node.optJSONObject("name")?.let { clean(it, "full") } ?: continue
+                        val charImg = node.optJSONObject("image")?.let { clean(it, "large") } ?: ""
+                        val va = node.optJSONArray("voiceActors")?.optJSONObject(0)
+                        val actor = va?.optJSONObject("name")?.let { clean(it, "full") } ?: ""
+                        val imgObj = va?.optJSONObject("image")
+                        val image = imgObj?.let { clean(it, "large") }
+                            ?.ifBlank { imgObj?.let { clean(it, "medium") } } ?: ""
+                        val bio = clean(va ?: JSONObject(), "description")
+                            .replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(400)
+                        cast.add(VoiceActor(name, actor, image, bio,
+                            clean(va ?: JSONObject(), "siteUrl"),
+                            va?.optInt("id", 0) ?: 0, charImg,
+                            edge.optString("role", "").replace("_", " ")))
+                    } catch (e: Exception) { /* skip one bad cast member */ }
+                }
+            }
+        } catch (e: Exception) { /* no cast */ }
+
+        return AniDetail(media, related, studio, clean(m, "format"), trailerUrl,
+            date("startDate"), date("endDate"), epTitles, seasons,
+            emptyList(), emptyList(), cast, episodes)
     }
+
+    fun detail(id: Int): AniDetail? = fetchDetailRaw(id)?.let { parseDetail(it) }
 
     /** Voice-actor specific page: bio + every anime/character they voiced. */
     fun actor(id: Int): ActorDetail? {

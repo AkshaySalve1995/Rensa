@@ -3,30 +3,97 @@ package com.rensa.tracker
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import java.net.URLEncoder
-import android.view.LayoutInflater
 import android.widget.Button
-import android.widget.HorizontalScrollView
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RatingBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.bumptech.glide.Glide
+import java.io.File
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** Full anime detail page with artwork, synopsis and related titles. */
+/** Full anime detail page with cached load, per-episode tracking and share. */
 class DetailActivity : AppCompatActivity() {
     private val id: Int by lazy { intent.getIntExtra("id", 0) }
+    private lateinit var db: LibraryDb
+    private var detail: AniDetail? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeUtils.apply(this)
         setContentView(R.layout.activity_detail)
         title = "Anime details"
+        db = LibraryDb(this)
+
+        val cache = File(cacheDir, "rensa_detail_$id.json")
+        val cached = try {
+            if (cache.exists() && System.currentTimeMillis() - cache.lastModified() < 3_600_000)
+                cache.readText() else null
+        } catch (e: Exception) { null }
+        var hadCache = false
+        if (cached != null) {
+            val d = AniList.parseDetail(cached)
+            if (d != null) { detail = d; hadCache = true; bind(d); autoAdd(d.media) }
+        }
+
         Thread {
-            val detail = AniList.detail(id)
-            runOnUiThread { detail?.let { bind(it) }
-                ?: Toast.makeText(this, "Could not load details", Toast.LENGTH_LONG).show() }
-        }.start()
+            val raw = AniList.fetchDetailRaw(id)
+            if (raw == null) {
+                if (!hadCache) runOnUiThread {
+                    Toast.makeText(this, "Could not load details", Toast.LENGTH_LONG).show()
+                }
+                return@Thread
+            }
+            try { cache.writeText(raw) } catch (e: Exception) { /* cache optional */ }
+            val d = AniList.parseDetail(raw)
+            runOnUiThread {
+                if (d != null) {
+                    detail = d
+                    bind(d)
+                    autoAdd(d.media)
+                    val ch = findViewById<TextView>(R.id.description)
+                    if (ch.text.toString() == "Loading details…") ch.text =
+                        d.media.description.ifBlank { "No synopsis available." }
+                } else if (!hadCache) {
+                    Toast.makeText(this, "Could not load details", Toast.LENGTH_LONG).show()
+                }
+            }
+            if (d != null) loadSongs(d.media.malId)
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun removedIds(): MutableSet<String> {
+        val p = getSharedPreferences("rensa_settings", MODE_PRIVATE)
+        return (p.getStringSet("removed_ids", emptySet()) ?: emptySet()).toMutableSet()
+    }
+
+    private fun markRemoved(id: Int) {
+        val p = getSharedPreferences("rensa_settings", MODE_PRIVATE)
+        val set = removedIds(); set.add(id.toString())
+        p.edit().putStringSet("removed_ids", set).apply()
+    }
+
+    /** Enabled by default; never overwrites an existing or deliberately removed entry. */
+    private fun autoAdd(m: AniResult) {
+        if (!getSharedPreferences("rensa_settings", MODE_PRIVATE)
+                .getBoolean("auto_add", true)) return
+        if (m.id <= 0 || db.entry(m.id.toString()) != null) return
+        if (removedIds().contains(m.id.toString())) return
+        // Legacy entries may use a non-numeric key — avoid a visible duplicate.
+        if (db.all().any { it.title.equals(m.title, ignoreCase = true) }) return
+        db.put(Entry(m.id.toString(), m.title, "watching", 0, m.episodes, m.cover,
+            if (m.nextEpisode > 0) m.airingAt else 0,
+            if (m.nextEpisode > 0) m.nextEpisode else 0))
+        runOnUiThread {
+            refreshStatus(m)
+            Toast.makeText(this, "Auto-added ${m.title} to Watching", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun bind(d: AniDetail) {
@@ -40,17 +107,25 @@ class DetailActivity : AppCompatActivity() {
             if (m.nextEpisode > 0) append(" · next ep ").append(m.nextEpisode)
         }
         findViewById<TextView>(R.id.genres).text = m.genres
-        findViewById<TextView>(R.id.description).text = m.description.ifBlank { "No synopsis available." }
+        findViewById<TextView>(R.id.description).text =
+            m.description.ifBlank { "No synopsis available." }
 
         if (m.banner.isNotBlank()) Glide.with(this).load(m.banner)
             .into(findViewById<ImageView>(R.id.banner))
         if (m.cover.isNotBlank()) Glide.with(this).load(m.cover)
             .into(findViewById<ImageView>(R.id.cover))
 
-        findViewById<Button>(R.id.btnWatching).setOnClickListener { add(m, "watching") }
-        findViewById<Button>(R.id.btnLater).setOnClickListener { add(m, "watch_later") }
-        findViewById<Button>(R.id.btnUpcoming).setOnClickListener { add(m, "upcoming") }
-        findViewById<Button>(R.id.btnWatched).setOnClickListener { add(m, "watched") }
+        findViewById<Button>(R.id.btnWatching).setOnClickListener { toggleList(m, "watching") }
+        findViewById<Button>(R.id.btnLater).setOnClickListener { toggleList(m, "watch_later") }
+        findViewById<Button>(R.id.btnUpcoming).setOnClickListener { toggleList(m, "upcoming") }
+        findViewById<Button>(R.id.btnWatched).setOnClickListener { toggleList(m, "watched") }
+        findViewById<Button>(R.id.btnRemove).setOnClickListener {
+            db.delete(m.id.toString())
+            markRemoved(m.id)
+            refreshStatus(m)
+            Toast.makeText(this, "Removed ${m.title} from your list", Toast.LENGTH_SHORT).show()
+        }
+        refreshStatus(m)
 
         findViewById<TextView>(R.id.releaseDate).text = buildString {
             if (d.releaseDate.isNotBlank()) append("Released: ").append(d.releaseDate)
@@ -68,95 +143,202 @@ class DetailActivity : AppCompatActivity() {
             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(d.trailerUrl)))
         } else trailer.visibility = View.GONE
 
-        findViewById<TextView>(R.id.episodeList).text = if (d.episodeTitles.isEmpty())
-            "Episode titles are not provided by AniList."
-        else d.episodeTitles.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
-        val songBox = findViewById<LinearLayout>(R.id.songs)
-        songBox.removeAllViews()
-        fun songRow(label: String, text: String) {
-            songBox.addView(TextView(this).apply {
-                this.text = "$label: $text"
-                setTextColor(0xFFE8EDF7.toInt()); textSize = 13f
-            })
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val query = URLEncoder.encode(text, "UTF-8")
-            listOf("YouTube" to "https://www.youtube.com/results?search_query=$query",
-                   "Spotify" to "https://open.spotify.com/search/$query").forEach { (name, url) ->
-                row.addView(TextView(this).apply {
-                    this.text = "▶ $name  "; setTextColor(0xFF7C5CFF.toInt()); textSize = 12f
-                    setPadding(0, 4, 24, 12)
-                    setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-                })
-            }
-            songBox.addView(row)
+        findViewById<Button>(R.id.btnShare).setOnClickListener {
+            val link = "rensa://anime?id=${m.id}&t=" + URLEncoder.encode(m.title, "UTF-8")
+            val text = "${m.title} — watch this on Rensa\n$link\nhttps://anilist.co/anime/${m.id}"
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
+            }, "Share anime"))
         }
-        d.openings.forEach { songRow("OP", it) }
-        d.endings.forEach { songRow("ED", it) }
-        if (d.openings.isEmpty() && d.endings.isEmpty())
-            songBox.addView(TextView(this).apply {
-                text = "No OP/ED data available for this title."; setTextColor(0xFF93A2BF.toInt())
-            })
 
-        val castRow = findViewById<LinearLayout>(R.id.cast)
-        castRow.removeAllViews()
-        if (d.cast.isEmpty()) castRow.addView(TextView(this).apply {
-            text = "No cast data available."; setTextColor(0xFF93A2BF.toInt())
-        })
+        bindEpisodes(d)
+        bindCast(d)
+        bindPosters(R.id.seasons, d.seasons, "No related seasons listed")
+        bindPosters(R.id.related, d.related, "No related titles found")
+    }
+
+    /** Green when in a list, red when not; tapping toggles membership. */
+    private fun refreshStatus(m: AniResult) {
+        val e = db.entry(m.id.toString())
+        val banner = findViewById<TextView>(R.id.statusBanner)
+        val remove = findViewById<Button>(R.id.btnRemove)
+        if (e != null) {
+            val where = e.status.replace('_', ' ').uppercase(Locale.ROOT)
+            banner.text = "✓ IN YOUR LIST · $where" +
+                (if (e.collection.isNotBlank()) " · ${e.collection.replace('_', ' ')}" else "")
+            banner.setBackgroundColor(ThemeUtils.added())
+            remove.visibility = View.VISIBLE
+        } else {
+            banner.text = "✕ NOT IN YOUR LIST — tap a list below to add"
+            banner.setBackgroundColor(ThemeUtils.removed())
+            remove.visibility = View.GONE
+        }
+        listOf(R.id.btnWatching to "watching", R.id.btnLater to "watch_later",
+            R.id.btnUpcoming to "upcoming", R.id.btnWatched to "watched").forEach { (rid, key) ->
+            val b = findViewById<Button>(rid)
+            val active = e?.status == key
+            b.text = if (active) "✓ ${b.text.toString().removePrefix("✓ ")}" else b.text.toString().removePrefix("✓ ")
+            b.setBackgroundColor(if (active) ThemeUtils.added() else ThemeUtils.card(this))
+        }
+    }
+
+    private fun toggleList(m: AniResult, status: String) {
+        if (m.id <= 0) return
+        val e = db.entry(m.id.toString())
+        if (e != null && e.status == status) {
+            db.delete(m.id.toString())
+            markRemoved(m.id)
+            Toast.makeText(this, "Removed ${m.title} · $status", Toast.LENGTH_SHORT).show()
+        } else {
+            val rm = removedIds(); rm.remove(m.id.toString())
+            getSharedPreferences("rensa_settings", MODE_PRIVATE)
+                .edit().putStringSet("removed_ids", rm).apply()
+            val progress = if (status == "watched") m.episodes else (e?.progress ?: 0)
+            db.put(Entry(m.id.toString(), m.title, status, progress, m.episodes, m.cover,
+                if (status == "upcoming") m.airingAt else 0,
+                if (status == "upcoming") m.nextEpisode else 0))
+            if (status == "watched") db.markAll(m.id.toString(), m.title, m.episodes, "watched")
+            Toast.makeText(this, "Added ${m.title} · $status", Toast.LENGTH_SHORT).show()
+        }
+        refreshStatus(m)
+    }
+
+    private fun bindEpisodes(d: AniDetail) {
+        val box = findViewById<LinearLayout>(R.id.episodeBox)
+        box.removeAllViews()
+        if (d.episodes.isEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "Episode data is not available for this title."
+                setTextColor(ThemeUtils.muted(this@DetailActivity)); textSize = 13f
+            })
+            return
+        }
+        val states = db.episodesFor(id.toString()).associateBy { it.ep }
+        val fmt = SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault())
+        for (ep in d.episodes) {
+            val card = layoutInflater.inflate(R.layout.item_episode, box, false)
+            val thumb = card.findViewById<ImageView>(R.id.thumb)
+            val art = ep.thumbnail.ifBlank { d.media.cover }
+            if (art.isNotBlank()) Glide.with(this).load(art).into(thumb)
+            else thumb.visibility = View.GONE
+            card.findViewById<TextView>(R.id.title).text =
+                if (ep.title.startsWith("Episode ", true)) ep.title else "${ep.number}. ${ep.title}"
+            card.findViewById<TextView>(R.id.air).text = if (ep.airingAt > 0)
+                fmt.format(Date(ep.airingAt * 1000)) else "Air date TBA"
+            card.findViewById<TextView>(R.id.site).text = ep.site
+            val s = states[ep.number]
+            val rating = card.findViewById<RatingBar>(R.id.rating)
+            rating.rating = (s?.rating ?: 0).toFloat()
+            rating.setOnRatingBarChangeListener { _, v, fromUser ->
+                if (fromUser) {
+                    db.setEpisodeRating(id.toString(), ep.number, v.toInt(),
+                        db.episodesFor(id.toString()).firstOrNull { it.ep == ep.number }?.note ?: "")
+                    Toast.makeText(this, "Rated episode ${ep.number}: ${v.toInt()}/10", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val note = card.findViewById<TextView>(R.id.note).apply {
+                text = if (s?.note.isNullOrBlank()) "✎ Tap to add a note / synopsis"
+                       else s!!.note
+            }
+            note.setOnClickListener {
+                val input = EditText(this).apply {
+                    setText(db.episodesFor(id.toString()).firstOrNull { it.ep == ep.number }?.note ?: "")
+                    hint = "Your note or synopsis for this episode"
+                }
+                android.app.AlertDialog.Builder(this).setTitle("Episode ${ep.number} note")
+                    .setView(input)
+                    .setPositiveButton("Save") { _, _ ->
+                        db.setEpisodeRating(id.toString(), ep.number, rating.rating.toInt(),
+                            input.text.toString())
+                        note.text = input.text.toString().ifBlank { "✎ Tap to add a note / synopsis" }
+                    }.setNegativeButton("Cancel", null).show()
+            }
+            fun mark(state: String) {
+                db.setEpisode(id.toString(), d.media.title, ep.number, state)
+                Toast.makeText(this, "Episode ${ep.number}: $state", Toast.LENGTH_SHORT).show()
+                bindEpisodes(d)
+                val e = db.entry(id.toString())
+                if (e != null) findViewById<TextView>(R.id.statusBanner).text =
+                    "✓ IN YOUR LIST · ${e.status.replace('_', ' ').uppercase(Locale.ROOT)} · ${e.progress}/${e.total} eps"
+            }
+            card.findViewById<Button>(R.id.watched).setOnClickListener { mark("watched") }
+            card.findViewById<Button>(R.id.hold).setOnClickListener { mark("on_hold") }
+            card.findViewById<Button>(R.id.unmark).setOnClickListener { mark("unwatched") }
+            when (s?.state) {
+                "watched" -> card.findViewById<Button>(R.id.watched).setBackgroundColor(ThemeUtils.added())
+                "on_hold" -> card.findViewById<Button>(R.id.hold).setBackgroundColor(0xFFFFB020.toInt())
+            }
+            box.addView(card)
+        }
+        val total = if (d.media.episodes > 0) d.media.episodes else d.episodes.size
+        findViewById<Button>(R.id.markAll).setOnClickListener {
+            db.markAll(id.toString(), d.media.title, total, "watched")
+            bindEpisodes(d); refreshStatus(d.media)
+            Toast.makeText(this, "All $total episodes marked watched", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.holdAll).setOnClickListener {
+            db.markAll(id.toString(), d.media.title, total, "on_hold")
+            bindEpisodes(d); refreshStatus(d.media)
+            Toast.makeText(this, "All $total episodes on hold", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun bindCast(d: AniDetail) {
+        val row = findViewById<LinearLayout>(R.id.cast)
+        row.removeAllViews()
+        if (d.cast.isEmpty()) {
+            row.addView(TextView(this).apply {
+                text = "No cast data available."; setTextColor(ThemeUtils.muted(this@DetailActivity))
+            })
+            return
+        }
         for (va in d.cast) {
-            val card = layoutInflater.inflate(R.layout.item_cast, castRow, false)
+            val card = layoutInflater.inflate(R.layout.item_cast, row, false)
+            val charPhoto = card.findViewById<ImageView>(R.id.charPhoto)
+            if (va.characterImage.isNotBlank()) Glide.with(this).load(va.characterImage).into(charPhoto)
+            else charPhoto.visibility = View.GONE
+            card.findViewById<TextView>(R.id.charName).text = va.character
+            card.findViewById<TextView>(R.id.role).text =
+                va.role.ifBlank { "Character" }
             val photo = card.findViewById<ImageView>(R.id.photo)
             if (va.image.isNotBlank()) Glide.with(this).load(va.image).into(photo)
-            else photo.setImageResource(R.drawable.ic_launcher_foreground)
-            val name = card.findViewById<TextView>(R.id.name).apply {
-                text = va.actor.ifBlank { va.character }
-            }
+            else photo.visibility = View.GONE
+            card.findViewById<TextView>(R.id.name).text =
+                (va.actor.ifBlank { "VA not listed" }) + "\nJapanese"
             val staffUrl = va.staffUrl.ifBlank {
                 "https://anilist.co/search/staff?q=" + URLEncoder.encode(va.actor, "UTF-8")
             }
-            name.setOnClickListener {
+            val openActor = View.OnClickListener {
                 if (va.staffId > 0) startActivity(Intent(this, VoiceActorActivity::class.java)
                     .putExtra("id", va.staffId))
                 else startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl)))
             }
+            card.findViewById<TextView>(R.id.name).setOnClickListener(openActor)
+            photo.setOnClickListener(openActor)
             card.setOnClickListener {
                 if (va.bio.isNotBlank()) android.app.AlertDialog.Builder(this)
                     .setTitle("${va.actor} — ${va.character}").setMessage(va.bio)
-                    .setPositiveButton("View roles") { _, _ ->
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(staffUrl)))
-                    }
+                    .setPositiveButton("View roles") { _, _ -> openActor.onClick(it) }
                     .setNegativeButton("Close", null).show()
-                else name.performClick()
+                else openActor.onClick(it)
             }
-            castRow.addView(card)
+            row.addView(card)
         }
+    }
 
-        val seasonRow = findViewById<LinearLayout>(R.id.seasons)
-        seasonRow.removeAllViews()
-        if (d.seasons.isEmpty()) seasonRow.addView(TextView(this).apply {
-            text = "No related seasons listed"; setTextColor(0xFF93A2BF.toInt())
-        })
-        for (s in d.seasons) {
-            val card = layoutInflater.inflate(R.layout.item_poster, seasonRow, false)
-            card.findViewById<TextView>(R.id.label).apply {
-                text = s.title; setTextColor(0xFFE8EDF7.toInt())
-            }
-            if (s.cover.isNotBlank()) Glide.with(this).load(s.cover)
-                .into(card.findViewById<ImageView>(R.id.cover))
-            card.setOnClickListener {
-                startActivity(Intent(this, DetailActivity::class.java).putExtra("id", s.id))
-            }
-            seasonRow.addView(card)
-        }
-
-        val row = findViewById<LinearLayout>(R.id.related)
+    private fun bindPosters(id: Int, items: List<AniResult>, emptyText: String) {
+        val row = findViewById<LinearLayout>(id)
         row.removeAllViews()
-        if (d.related.isEmpty())
-            row.addView(TextView(this).apply { text = "No related titles found"; setTextColor(0xFF93A2BF.toInt()) })
-        for (r in d.related) {
-            val card = LayoutInflater.from(this).inflate(R.layout.item_poster, row, false)
-            card.findViewById<TextView>(R.id.label).apply {
-                text = r.title; setTextColor(0xFFE8EDF7.toInt())
-            }
+        if (items.isEmpty()) {
+            row.addView(TextView(this).apply {
+                text = emptyText; setTextColor(ThemeUtils.muted(this@DetailActivity))
+            })
+            return
+        }
+        for (r in items) {
+            if (r.id <= 0 || r.title.startsWith("Untitled #")) continue
+            val card = layoutInflater.inflate(R.layout.item_poster, row, false)
+            card.findViewById<TextView>(R.id.label).apply { text = r.title }
             if (r.cover.isNotBlank()) Glide.with(this).load(r.cover)
                 .into(card.findViewById<ImageView>(R.id.cover))
             card.setOnClickListener {
@@ -166,12 +348,40 @@ class DetailActivity : AppCompatActivity() {
         }
     }
 
-    private fun add(m: AniResult, status: String) {
-        LibraryDb(this).use { db ->
-            db.put(Entry(m.id.toString(), m.title, status, 0, m.episodes, m.cover,
-                if (status == "upcoming") m.airingAt else 0,
-                if (status == "upcoming") m.nextEpisode else 0))
+    private fun loadSongs(malId: Int) {
+        if (malId <= 0) return
+        Thread {
+            val songs = AniList.themes(malId)
+            runOnUiThread { bindSongs(songs) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun bindSongs(songs: Pair<List<String>, List<String>>) {
+        val box = findViewById<LinearLayout>(R.id.songs)
+        box.removeAllViews()
+        fun songRow(label: String, text: String) {
+            box.addView(TextView(this).apply {
+                this.text = "$label: $text"
+                setTextColor(ThemeUtils.text(this@DetailActivity)); textSize = 13f
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val query = URLEncoder.encode(text, "UTF-8")
+            listOf("YouTube" to "https://www.youtube.com/results?search_query=$query",
+                "Spotify" to "https://open.spotify.com/search/$query").forEach { (name, url) ->
+                row.addView(TextView(this).apply {
+                    this.text = "▶ $name  "; setTextColor(ThemeUtils.accent(this@DetailActivity)); textSize = 12f
+                    setPadding(0, 4, 24, 12)
+                    setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                })
+            }
+            box.addView(row)
         }
-        Toast.makeText(this, "Added ${m.title} to $status", Toast.LENGTH_SHORT).show()
+        songs.first.forEach { songRow("OP", it) }
+        songs.second.forEach { songRow("ED", it) }
+        if (songs.first.isEmpty() && songs.second.isEmpty())
+            box.addView(TextView(this).apply {
+                text = "No OP/ED data available for this title."
+                setTextColor(ThemeUtils.muted(this@DetailActivity))
+            })
     }
 }

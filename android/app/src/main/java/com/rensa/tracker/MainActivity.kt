@@ -43,6 +43,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var discoverScroll: HorizontalScrollView
     private lateinit var discoverRow: LinearLayout
     private lateinit var upcomingBox: LinearLayout
+    private lateinit var collectionRow: HorizontalScrollView
+    private var currentCollection = ""
     private lateinit var accentButtons: MutableList<Button>
     private lateinit var listView: ListView
     private lateinit var drawerLayout: DrawerLayout
@@ -82,8 +84,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
+    /** Show release notes on the first launch after an update. */
+    private fun showWhatsNewIfUpdated() {
+        val p = getSharedPreferences("rensa_settings", MODE_PRIVATE)
+        val seen = p.getString("last_seen_version", "") ?: ""
+        if (seen == BuildConfig.VERSION_NAME) return
+        p.edit().putString("last_seen_version", BuildConfig.VERSION_NAME).apply()
+        val box = TextView(this).apply {
+            text = "Loading changelog…"; setTextColor(ThemeUtils.text(this@MainActivity))
+            setPadding(4, 8, 4, 4)
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("What's new in ${BuildConfig.VERSION_NAME}")
+            .setView(box).setPositiveButton("OK", null).create()
+        dialog.show()
+        Updater.changelog { notes ->
+            runOnUiThread {
+                if (dialog.isShowing) box.text = notes
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeUtils.apply(this)
+        showWhatsNewIfUpdated()
         val identity = Identity.load(this)
         sync = PeerSync(this, identity)
         relay = RelaySync(this, identity, sync)
@@ -101,10 +126,9 @@ class MainActivity : AppCompatActivity() {
             db.all().filter { it.title.isBlank() || it.animeId.isBlank() }
                 .forEach { db.delete(it.animeId) }
         }
-        val tp = getSharedPreferences("rensa_theme", MODE_PRIVATE)
-        dark = tp.getBoolean("dark", false)
-        bgColor = if (dark) 0xFF0E1117.toInt() else 0xFFFFFFFF.toInt()
-        fgColor = if (dark) 0xFFE8EDF7.toInt() else 0xFF161B26.toInt()
+        dark = ThemeUtils.dark(this)
+        bgColor = ThemeUtils.bg(this)
+        fgColor = ThemeUtils.text(this)
         drawerLayout = DrawerLayout(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(20, 20, 20, 20)
@@ -140,6 +164,23 @@ class MainActivity : AppCompatActivity() {
         }
         tabButtons.forEach { tabRow.addView(it) }
 
+        val chipBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            id = R.id.collectionChips
+        }
+        collectionRow = HorizontalScrollView(this).apply {
+            visibility = View.GONE
+            addView(chipBox)
+        }
+        val chips = listOf("", "on_hold", "might_watch", "next_week", "next_month")
+        chips.forEach { c ->
+            chipBox.addView(Button(this).apply {
+                text = if (c.isEmpty()) "All" else c.replace('_', ' ').uppercase()
+                textSize = 10f
+                setOnClickListener { currentCollection = c; refresh() }
+            })
+        }
+
         listView = ListView(this)
         adapter = EntryAdapter()
         listView.adapter = adapter
@@ -153,7 +194,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL; visibility = View.GONE
         }
 
-        listOf(search, searchBtn, tabRow, listView, discoverScroll, upcomingBox).forEach {
+        listOf(search, searchBtn, tabRow, collectionRow, listView, discoverScroll, upcomingBox).forEach {
             root.addView(it, when {
                 it === listView || it === upcomingBox -> LinearLayout.LayoutParams(MATCH(), 0, 1f)
                 else -> sp
@@ -175,7 +216,7 @@ class MainActivity : AppCompatActivity() {
             "Sync now", "My QR", "Scan QR", "Invite QR", "Pair device (QR + PIN)",
             "Manage devices", "Web login code", "Theme", "Notifications",
             "Backup", "Restore", "Share APK", "Search provider", "Add by URL / ID",
-            "Relay sync (any network)", "Check upcoming now", "Check for update", "About"
+            "Relay sync (any network)", "Check upcoming now", "Check for update", "About", "Changelog"
         )
         labels.forEachIndexed { index, label ->
             drawerPanel.addView(TextView(this).apply {
@@ -206,6 +247,7 @@ class MainActivity : AppCompatActivity() {
                 if (uri.host == "relay") triggerRelay()
                 else if (uri.host == "testupcoming") testUpcoming()
                 else if (uri.host == "checkupdate") checkForUpdate(true)
+                else if (uri.host == "anime") handleAnimeLink(uri)
                 else handleQr(uri.toString())
             }
         }
@@ -225,8 +267,29 @@ class MainActivity : AppCompatActivity() {
             if (intent.data?.host == "relay") triggerRelay()
             else if (intent.data?.host == "testupcoming") testUpcoming()
             else if (intent.data?.host == "checkupdate") checkForUpdate(true)
+            else if (intent.data?.host == "anime") handleAnimeLink(intent.data!!)
             else handleQr(intent.data.toString())
         }
+    }
+
+    /** Shared anime link: confirm, add to Watch Later, then open its detail page. */
+    private fun handleAnimeLink(uri: android.net.Uri) {
+        val id = uri.getQueryParameter("id")?.toIntOrNull()
+        val title = uri.getQueryParameter("t")?.trim().orEmpty()
+        if (id == null || id <= 0) { toast("Invalid anime link"); return }
+        val label = title.ifBlank { "this anime" }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Add to Watch Later?")
+            .setMessage("Add \"$label\" to your Watch Later list?")
+            .setPositiveButton("Add") { _, _ ->
+                LibraryDb(this).use { db ->
+                    if (db.entry(id.toString()) == null)
+                        db.put(Entry(id.toString(), label, "watch_later", 0, 0, ""))
+                }
+                toast("Added $label to Watch Later")
+                startActivity(Intent(this, DetailActivity::class.java).putExtra("id", id))
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun checkForUpdate(showIfNone: Boolean) {
@@ -299,23 +362,28 @@ class MainActivity : AppCompatActivity() {
     private fun updateTabStyles(buttons: List<Button>) {
         buttons.forEachIndexed { i, b ->
             val active = i == tabs.indexOf(currentTab)
-            b.setBackgroundColor(if (active) currentAccent else if (dark) 0xFF253047.toInt() else 0xFFDDDDDD.toInt())
+            b.setBackgroundColor(if (active) ThemeUtils.added() else ThemeUtils.card(this))
             b.setTextColor(if (active) 0xFFFFFFFF.toInt() else fgColor)
         }
     }
 
     private fun refresh() {
         val isDiscover = currentTab == "discover"
+        val isLater = currentTab == "watch_later"
         discoverScroll.visibility = if (isDiscover) View.VISIBLE else View.GONE
         upcomingBox.visibility = if (isDiscover) View.VISIBLE else View.GONE
+        collectionRow.visibility = if (isLater) View.VISIBLE else View.GONE
         listView.visibility = if (isDiscover) View.GONE else View.VISIBLE
         adapter.notifyDataSetChanged()
         if (isDiscover) loadDiscover() else {
             shown = LibraryDb(this).use { it.all() }
                 .filter {
-                if (currentTab == "watched") it.status in setOf("watched", "completed")
-                else it.status == currentTab
-            }.toMutableList()
+                    val statusOk = if (currentTab == "watched")
+                        it.status in setOf("watched", "completed")
+                    else it.status == currentTab
+                    statusOk && (!isLater || currentCollection.isEmpty() ||
+                        it.collection == currentCollection)
+                }.toMutableList()
             adapter.notifyDataSetChanged()
         }
     }
@@ -435,6 +503,13 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread { notifyDataSetChanged() }
                     }.start()
                 }
+            }
+            v.findViewById<Button>(R.id.minus).setOnClickListener {
+                LibraryDb(this@MainActivity).use { db ->
+                    val undone = db.decrement(e.animeId)
+                    toast(if (undone > 0) "Unmarked episode $undone" else "Nothing to undo")
+                }
+                refresh()
             }
             v.findViewById<Button>(R.id.plus).setOnClickListener {
                 val next = e.progress + 1
@@ -615,6 +690,7 @@ class MainActivity : AppCompatActivity() {
             15 -> Thread { EpisodeNotifier.checkNow(this) }.start()
             16 -> checkForUpdate(true)
             17 -> startActivity(Intent(this, AboutActivity::class.java))
+            18 -> startActivity(Intent(this, AboutActivity::class.java))
         }
     }
 

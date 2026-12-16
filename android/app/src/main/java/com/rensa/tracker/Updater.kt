@@ -68,6 +68,33 @@ object Updater {
         }.apply { isDaemon = true }.start()
     }
 
+    /** Release notes for the Changelog screen and post-update "What's new". */
+    fun changelog(limit: Int = 6, onResult: (String) -> Unit) {
+        Thread {
+            val text = try {
+                val conn = URL("https://api.github.com/repos/AkshaySalve1995/Rensa/releases?per_page=$limit")
+                    .openConnection() as HttpURLConnection
+                conn.connectTimeout = 8_000; conn.readTimeout = 12_000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.setRequestProperty("User-Agent", "Rensa-App/1.0")
+                val raw = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+                conn.disconnect()
+                val arr = org.json.JSONArray(raw)
+                buildString {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        append("● ").append(o.optString("tag_name", ""))
+                            .append("  (").append(o.optString("published_at", "").take(10)).append(")\n")
+                        val body = o.optString("body", "").trim()
+                            .replace("\r", "").take(400)
+                        append(if (body.isBlank()) "  No notes." else body.prependIndent("  ")).append("\n\n")
+                    }
+                }.ifBlank { "No releases published yet." }
+            } catch (e: Exception) { "Changelog unavailable (offline)." }
+            onResult(text)
+        }.apply { isDaemon = true }.start()
+    }
+
     fun canInstall(ctx: Context): Boolean =
         ctx.packageManager.canRequestPackageInstalls()
 

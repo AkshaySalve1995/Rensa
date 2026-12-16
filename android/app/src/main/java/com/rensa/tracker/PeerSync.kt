@@ -175,6 +175,15 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
         val id = idParam.toIntOrNull()
             ?: (if (qParam.isNotBlank()) AniList.search(qParam, "auto").firstOrNull()?.id else null)
         val d = id?.let { AniList.detail(it) }
+        if (d != null && id != null &&
+            ctx.getSharedPreferences("rensa_settings", android.content.Context.MODE_PRIVATE)
+                .getBoolean("auto_add", true)) {
+            LibraryDb(ctx).use { db ->
+                if (db.entry(id.toString()) == null)
+                    db.put(Entry(id.toString(), d.media.title, "watching", 0,
+                        d.media.episodes, d.media.cover))
+            }
+        }
         if (d == null) return """
             <html><body style="font-family:system-ui;background:#0e1117;color:#e8edf7;padding:24px">
             <a href="/">← Back</a><h2>Anime not found</h2></body></html>""".trimIndent()
