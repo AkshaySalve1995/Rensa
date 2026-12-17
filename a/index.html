@@ -8,9 +8,10 @@
 <p id="msg" style="color:#93a2bf">If the app does not open, install it first.</p>
 <p><a id="open" href="#" style="color:#7c5cff">Tap here to open in Rensa</a></p>
 <script>
+var params = new URLSearchParams(location.search);
 var parts = location.pathname.split('/').filter(function (p) { return p.length > 0; });
-var id = parts[parts.length - 1];
-var t = new URLSearchParams(location.search).get('t') || '';
+var id = params.get('id') || parts[parts.length - 1];
+var t = params.get('t') || '';
 var deep = 'rensa://anime?id=' + encodeURIComponent(id) + (t ? '&t=' + encodeURIComponent(t) : '');
 document.getElementById('open').href = deep;
 var started = Date.now();
