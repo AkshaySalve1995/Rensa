@@ -271,7 +271,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (uri.scheme == "https" && uri.host == "akshaysalve1995.github.io" &&
             uri.path?.startsWith("/Rensa/a/") == true) {
-            val id = uri.lastPathSegment?.toIntOrNull()
+            val id = uri.getQueryParameter("id")?.toIntOrNull()
+                ?: uri.lastPathSegment?.toIntOrNull()
             val title = uri.getQueryParameter("t") ?: ""
             if (id != null && id > 0) addSharedAnime(id, title) else toast("Invalid anime link")
         }

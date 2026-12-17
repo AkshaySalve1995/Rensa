@@ -13,7 +13,7 @@ class ShareActivity : Activity() {
         val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
 
         val anime = Regex("rensa://anime\\?id=(\\d+)(?:&t=([^\\s]+))?").find(shared)
-            ?: Regex("akshaysalve1995\\.github\\.io/Rensa/a/(\\d+)").find(shared)
+            ?: Regex("akshaysalve1995\\.github\\.io/Rensa/a/\\?id=(\\d+)").find(shared)
         if (anime != null) {
             val id = anime.groupValues[1].toIntOrNull()
             if (id != null && id > 0) {

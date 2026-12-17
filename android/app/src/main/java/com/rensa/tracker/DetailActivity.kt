@@ -148,7 +148,7 @@ class DetailActivity : AppCompatActivity() {
         } else trailer.visibility = View.GONE
 
         findViewById<Button>(R.id.btnShare).setOnClickListener {
-            val link = "https://akshaysalve1995.github.io/Rensa/a/${m.id}"
+            val link = "https://akshaysalve1995.github.io/Rensa/a/?id=${m.id}"
             val text = "${m.title} — watch this on Rensa\n$link"
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
