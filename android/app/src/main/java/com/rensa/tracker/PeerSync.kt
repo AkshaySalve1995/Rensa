@@ -177,7 +177,7 @@ class PeerSync(private val ctx: Context, private val identity: Identity) {
         val d = id?.let { AniList.detail(it) }
         if (d != null && id != null &&
             ctx.getSharedPreferences("rensa_settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean("auto_add", true)) {
+                .getBoolean("auto_add", false)) {
             LibraryDb(ctx).use { db ->
                 if (db.entry(id.toString()) == null)
                     db.put(Entry(id.toString(), d.media.title, "watching", 0,

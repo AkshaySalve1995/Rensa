@@ -242,15 +242,7 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
 
-        intent?.data?.let { uri ->
-            if (uri.scheme == "rensa") {
-                if (uri.host == "relay") triggerRelay()
-                else if (uri.host == "testupcoming") testUpcoming()
-                else if (uri.host == "checkupdate") checkForUpdate(true)
-                else if (uri.host == "anime") handleAnimeLink(uri)
-                else handleQr(uri.toString())
-            }
-        }
+        intent?.data?.let { handleIncoming(it) }
 
         refresh()
         updateTabStyles(tabButtons)
@@ -263,12 +255,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.data?.scheme == "rensa") {
-            if (intent.data?.host == "relay") triggerRelay()
-            else if (intent.data?.host == "testupcoming") testUpcoming()
-            else if (intent.data?.host == "checkupdate") checkForUpdate(true)
-            else if (intent.data?.host == "anime") handleAnimeLink(intent.data!!)
-            else handleQr(intent.data.toString())
+        intent.data?.let { handleIncoming(it) }
+    }
+
+    private fun handleIncoming(uri: android.net.Uri) {
+        if (uri.scheme == "rensa") {
+            when (uri.host) {
+                "relay" -> triggerRelay()
+                "testupcoming" -> testUpcoming()
+                "checkupdate" -> checkForUpdate(true)
+                "anime" -> handleAnimeLink(uri)
+                else -> handleQr(uri.toString())
+            }
+            return
+        }
+        if (uri.scheme == "https" && uri.host == "akshaysalve1995.github.io" &&
+            uri.path?.startsWith("/Rensa/a/") == true) {
+            val id = uri.lastPathSegment?.toIntOrNull()
+            val title = uri.getQueryParameter("t") ?: ""
+            if (id != null && id > 0) addSharedAnime(id, title) else toast("Invalid anime link")
         }
     }
 
@@ -277,6 +282,10 @@ class MainActivity : AppCompatActivity() {
         val id = uri.getQueryParameter("id")?.toIntOrNull()
         val title = uri.getQueryParameter("t")?.trim().orEmpty()
         if (id == null || id <= 0) { toast("Invalid anime link"); return }
+        addSharedAnime(id, title)
+    }
+
+    private fun addSharedAnime(id: Int, title: String) {
         val label = title.ifBlank { "this anime" }
         android.app.AlertDialog.Builder(this)
             .setTitle("Add to Watch Later?")
@@ -362,7 +371,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateTabStyles(buttons: List<Button>) {
         buttons.forEachIndexed { i, b ->
             val active = i == tabs.indexOf(currentTab)
-            b.setBackgroundColor(if (active) ThemeUtils.added() else ThemeUtils.card(this))
+            b.setBackgroundColor(if (active) currentAccent else ThemeUtils.card(this))
             b.setTextColor(if (active) 0xFFFFFFFF.toInt() else fgColor)
         }
     }

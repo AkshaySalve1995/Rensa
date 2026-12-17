@@ -37,6 +37,13 @@
                 <data android:scheme="rensa" android:host="checkupdate" />
                 <data android:scheme="rensa" android:host="anime" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="akshaysalve1995.github.io"
+                    android:pathPrefix="/Rensa/a" />
+            </intent-filter>
         </activity>
 
         <activity android:name=".ScanActivity" android:exported="false" />

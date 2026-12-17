@@ -12,6 +12,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.bumptech.glide.Glide
+import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -23,6 +24,8 @@ class DetailActivity : AppCompatActivity() {
     private val id: Int by lazy { intent.getIntExtra("id", 0) }
     private lateinit var db: LibraryDb
     private var detail: AniDetail? = null
+    private var providerData: Map<Int, EpisodeProvider.Meta> = emptyMap()
+    private var providerLoadedFor = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +42,7 @@ class DetailActivity : AppCompatActivity() {
         var hadCache = false
         if (cached != null) {
             val d = AniList.parseDetail(cached)
-            if (d != null) { detail = d; hadCache = true; bind(d); autoAdd(d.media) }
+            if (d != null) { detail = d; hadCache = true; bind(d); autoAdd(d.media); loadProviderData(d) }
         }
 
         Thread {
@@ -57,6 +60,7 @@ class DetailActivity : AppCompatActivity() {
                     detail = d
                     bind(d)
                     autoAdd(d.media)
+                    loadProviderData(d)
                     val ch = findViewById<TextView>(R.id.description)
                     if (ch.text.toString() == "Loading details…") ch.text =
                         d.media.description.ifBlank { "No synopsis available." }
@@ -82,7 +86,7 @@ class DetailActivity : AppCompatActivity() {
     /** Enabled by default; never overwrites an existing or deliberately removed entry. */
     private fun autoAdd(m: AniResult) {
         if (!getSharedPreferences("rensa_settings", MODE_PRIVATE)
-                .getBoolean("auto_add", true)) return
+                .getBoolean("auto_add", false)) return
         if (m.id <= 0 || db.entry(m.id.toString()) != null) return
         if (removedIds().contains(m.id.toString())) return
         // Legacy entries may use a non-numeric key — avoid a visible duplicate.
@@ -144,8 +148,8 @@ class DetailActivity : AppCompatActivity() {
         } else trailer.visibility = View.GONE
 
         findViewById<Button>(R.id.btnShare).setOnClickListener {
-            val link = "rensa://anime?id=${m.id}&t=" + URLEncoder.encode(m.title, "UTF-8")
-            val text = "${m.title} — watch this on Rensa\n$link\nhttps://anilist.co/anime/${m.id}"
+            val link = "https://akshaysalve1995.github.io/Rensa/a/${m.id}"
+            val text = "${m.title} — watch this on Rensa\n$link"
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
             }, "Share anime"))
@@ -218,14 +222,20 @@ class DetailActivity : AppCompatActivity() {
         for (ep in d.episodes) {
             val card = layoutInflater.inflate(R.layout.item_episode, box, false)
             val thumb = card.findViewById<ImageView>(R.id.thumb)
-            val art = ep.thumbnail.ifBlank { d.media.cover }
+            val pm = providerData[ep.number]
+            val art = ep.thumbnail.ifBlank { pm?.image ?: "" }.ifBlank { d.media.cover }
             if (art.isNotBlank()) Glide.with(this).load(art).into(thumb)
             else thumb.visibility = View.GONE
             card.findViewById<TextView>(R.id.title).text =
                 if (ep.title.startsWith("Episode ", true)) ep.title else "${ep.number}. ${ep.title}"
-            card.findViewById<TextView>(R.id.air).text = if (ep.airingAt > 0)
-                fmt.format(Date(ep.airingAt * 1000)) else "Air date TBA"
+            val airText = if (ep.airingAt > 0) fmt.format(Date(ep.airingAt * 1000)) else "Air date TBA"
+            card.findViewById<TextView>(R.id.air).text = airText +
+                (if ((pm?.rating ?: 0.0) > 0.0) "  ·  Community ★${"%.1f".format(pm!!.rating)}" else "")
             card.findViewById<TextView>(R.id.site).text = ep.site
+            card.findViewById<TextView>(R.id.synopsisSource).text = "Episode synopsis from TVMaze"
+            card.findViewById<TextView>(R.id.synopsis).text =
+                pm?.synopsis?.takeIf { it.isNotBlank() }
+                    ?: "No synopsis available from provider."
             val s = states[ep.number]
             val rating = card.findViewById<RatingBar>(R.id.rating)
             rating.rating = (s?.rating ?: 0).toFloat()
@@ -346,6 +356,48 @@ class DetailActivity : AppCompatActivity() {
             }
             row.addView(card)
         }
+    }
+
+    /** Best-effort episode summaries from TVMaze; cached and off the UI thread. */
+    private fun loadProviderData(d: AniDetail) {
+        if (providerLoadedFor == id || d.episodes.isEmpty()) return
+        providerLoadedFor = id
+        val cache = File(cacheDir, "rensa_provider_$id.json")
+        fun parse(raw: String): Map<Int, EpisodeProvider.Meta> {
+            val o = try { JSONObject(raw) } catch (e: Exception) { return emptyMap() }
+            val out = mutableMapOf<Int, EpisodeProvider.Meta>()
+            for (k in o.keys()) {
+                val v = o.optJSONObject(k) ?: continue
+                k.toIntOrNull()?.let {
+                    out[it] = EpisodeProvider.Meta(v.optString("synopsis", ""),
+                        v.optDouble("rating", 0.0), v.optString("image", ""))
+                }
+            }
+            return out
+        }
+        val cached = try {
+            if (cache.exists() && System.currentTimeMillis() - cache.lastModified() < 604800_000)
+                parse(cache.readText()) else emptyMap()
+        } catch (e: Exception) { emptyMap() }
+        if (cached.isNotEmpty()) {
+            providerData = cached
+            runOnUiThread { bindEpisodes(d) }
+            return
+        }
+        Thread {
+            val fresh = EpisodeProvider.fetch(d.media.title, d.media.year,
+                d.episodes.map { it.number })
+            if (fresh.isNotEmpty()) {
+                providerData = fresh
+                val o = JSONObject()
+                fresh.forEach { (ep, meta) ->
+                    o.put(ep.toString(), JSONObject().put("synopsis", meta.synopsis)
+                        .put("rating", meta.rating).put("image", meta.image))
+                }
+                try { cache.writeText(o.toString()) } catch (e: Exception) { /* optional */ }
+                runOnUiThread { bindEpisodes(d) }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun loadSongs(malId: Int) {

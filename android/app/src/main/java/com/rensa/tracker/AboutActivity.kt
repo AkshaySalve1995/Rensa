@@ -25,7 +25,7 @@ class AboutActivity : AppCompatActivity() {
 
         val settings = getSharedPreferences("rensa_settings", MODE_PRIVATE)
         findViewById<SwitchCompat>(R.id.autoAdd).apply {
-            isChecked = settings.getBoolean("auto_add", true)
+            isChecked = settings.getBoolean("auto_add", false)
             setOnCheckedChangeListener { _, on ->
                 settings.edit().putBoolean("auto_add", on).apply()
             }
