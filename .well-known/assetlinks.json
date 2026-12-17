@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.rensa.tracker",
+    "sha256_cert_fingerprints": ["2F:4C:4D:92:99:F7:D0:00:32:56:FF:A0:6F:91:B7:CE:19:A7:1A:13:72:FA:1D:95:64:6B:95:72:BB:74:AB:C5"]
+  }
+}]

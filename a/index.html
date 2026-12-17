@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Opening Rensa…</title></head>
+<body style="font-family:system-ui;background:#0e1117;color:#e8edf7;margin:0;padding:32px">
+<h1 style="color:#7c5cff">🎌 Rensa</h1>
+<h2>Opening this anime in Rensa…</h2>
+<p id="msg" style="color:#93a2bf">If the app does not open, install it first.</p>
+<p><a id="open" href="#" style="color:#7c5cff">Tap here to open in Rensa</a></p>
+<script>
+var parts = location.pathname.split('/');
+var id = parts[parts.length - 1];
+var t = new URLSearchParams(location.search).get('t') || '';
+var deep = 'rensa://anime?id=' + encodeURIComponent(id) + (t ? '&t=' + encodeURIComponent(t) : '');
+document.getElementById('open').href = deep;
+var started = Date.now();
+window.location.href = deep;
+setTimeout(function () {
+  if (document.visibilityState === 'visible' && Date.now() - started > 1200) {
+    document.getElementById('msg').innerHTML =
+      'Please install the <a style="color:#7c5cff" href="https://github.com/AkshaySalve1995/Rensa/releases/latest">Rensa app</a> first. ' +
+      'After installing, tap the link again to add this anime to your Watch Later list.';
+  }
+}, 1500);
+</script>
+</body></html>
